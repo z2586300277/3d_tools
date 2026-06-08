@@ -1,0 +1,914 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>重叠面剔除 — 修复 Z-Fighting</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #121512;
+      --paper: #f7f7f0;
+      --panel: #171b16;
+      --panel-2: #20271e;
+      --soft-line: rgba(255, 255, 255, 0.14);
+      --text: #f4f7ef;
+      --muted: #a9b3a1;
+      --acid: #dfff4f;
+      --warn: #ffb347;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: var(--panel);
+      color: var(--text);
+      font-family: "Bahnschrift", "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+
+    body {
+      display: grid;
+      grid-template-rows: 60px 1fr;
+    }
+
+    .topbar {
+      display: grid;
+      grid-template-columns: minmax(240px, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--soft-line);
+      background:
+        linear-gradient(90deg, rgba(223, 255, 79, 0.08), transparent 36%),
+        var(--panel);
+    }
+
+    .title {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .badge {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(223, 255, 79, 0.55);
+      color: var(--acid);
+      font-weight: 800;
+      background: #111510;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.1;
+    }
+
+    .sub {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    #fileInput {
+      display: none;
+    }
+
+    button,
+    .upload {
+      height: 38px;
+      border: 1px solid var(--soft-line);
+      background: #121711;
+      color: var(--text);
+      padding: 0 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+    }
+
+    button:hover,
+    .upload:hover {
+      border-color: rgba(223, 255, 79, 0.58);
+      background: var(--panel-2);
+    }
+
+    button:disabled {
+      color: #697164;
+      cursor: not-allowed;
+      border-color: rgba(255, 255, 255, 0.08);
+      background: #111510;
+    }
+
+    button.active {
+      border-color: rgba(223, 255, 79, 0.72);
+      color: var(--acid);
+      background: #20271e;
+    }
+
+    .primary {
+      color: #111510;
+      background: var(--acid);
+      border-color: var(--acid);
+      font-weight: 700;
+    }
+
+    .primary:hover:not(:disabled) {
+      color: #111510;
+      background: #e7ff78;
+    }
+
+    .workspace {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      background: var(--paper);
+    }
+
+    .sidebar {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px;
+      border-right: 1px solid rgba(18, 21, 18, 0.12);
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--ink);
+    }
+
+    .sidebar h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      letter-spacing: 0.02em;
+    }
+
+    .hint {
+      margin: 0 0 16px;
+      font-size: 12px;
+      line-height: 1.65;
+      color: #5a6556;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .field small {
+      display: block;
+      margin-top: 4px;
+      font-size: 11px;
+      color: #6b7567;
+      line-height: 1.5;
+    }
+
+    .field input[type="range"] {
+      width: 100%;
+    }
+
+    .field input[type="checkbox"] {
+      margin-right: 6px;
+    }
+
+    .stats {
+      margin-top: 18px;
+      padding: 12px;
+      border: 1px solid rgba(18, 21, 18, 0.1);
+      background: rgba(247, 247, 240, 0.9);
+      font-size: 12px;
+      line-height: 1.8;
+    }
+
+    .stats strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+
+    .stats .removed {
+      color: #b45309;
+      font-weight: 700;
+    }
+
+    .viewport {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      background:
+        linear-gradient(rgba(18, 21, 18, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(18, 21, 18, 0.035) 1px, transparent 1px),
+        var(--paper);
+      background-size: 32px 32px;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .label {
+      position: absolute;
+      left: 14px;
+      top: 14px;
+      z-index: 2;
+      padding: 7px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid rgba(18, 21, 18, 0.14);
+      background: rgba(255, 255, 255, 0.68);
+      color: var(--ink);
+      backdrop-filter: blur(8px);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .label::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--acid);
+      box-shadow: 0 0 0 4px rgba(223, 255, 79, 0.22);
+    }
+
+    .empty {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      pointer-events: none;
+      color: #64705f;
+      padding: 24px;
+    }
+
+    .empty strong {
+      display: block;
+      margin-bottom: 8px;
+      color: var(--ink);
+      font-size: 22px;
+    }
+
+    .empty span {
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .toast {
+      position: absolute;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 3;
+      padding: 10px 14px;
+      border: 1px solid rgba(18, 21, 18, 0.12);
+      background: rgba(255, 255, 255, 0.88);
+      color: var(--ink);
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
+
+    .toast.error {
+      border-color: rgba(180, 83, 9, 0.35);
+      color: #9a3412;
+    }
+
+    @media (max-width: 860px) {
+      body {
+        grid-template-rows: auto 1fr;
+      }
+
+      .topbar {
+        grid-template-columns: 1fr;
+      }
+
+      .workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+
+      .sidebar {
+        border-right: 0;
+        border-bottom: 1px solid rgba(18, 21, 18, 0.12);
+      }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../line_model/vendor/three/build/three.module.js",
+        "three/addons/": "../line_model/vendor/three/examples/jsm/",
+        "three/examples/jsm/": "../line_model/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="title">
+      <div class="badge">Z</div>
+      <div>
+        <h1>重叠面剔除</h1>
+        <div id="fileName" class="sub">上传 GLB / GLTF / FBX / OBJ，自动去除共面重叠三角面，修复 Z-Fighting</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="viewOriginalBtn" type="button" disabled>原始模型</button>
+      <button id="viewFixedBtn" type="button" class="active" disabled>修复后</button>
+      <label class="upload" for="fileInput">上传模型</label>
+      <input id="fileInput" type="file" accept=".glb,.gltf,.fbx,.obj,model/gltf-binary,model/gltf+json" />
+      <button id="exportBtn" class="primary" type="button" disabled>导出 GLB</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <h2>处理说明</h2>
+      <p class="hint">
+        Z-Fighting（深度冲突）常见于同一位置叠了两层完全重合的三角面。本工具按空间位置识别并剔除重复面，保留一层，从而消除闪烁。
+      </p>
+
+      <div class="field">
+        <label for="toleranceRange">位置容差：<span id="toleranceValue">0.005%</span></label>
+        <input id="toleranceRange" type="range" min="1" max="100" step="1" value="5" />
+        <small>相对模型尺寸的量化精度。模型很大或面仍闪烁时可适当调大。</small>
+      </div>
+
+      <div class="field">
+        <label>
+          <input id="weldCheck" type="checkbox" checked />
+          先合并相近顶点
+        </label>
+        <small>将距离极近的顶点焊接到一起，有助于识别「索引不同但位置重合」的重叠面。</small>
+      </div>
+
+      <div class="stats" id="statsPanel">
+        <strong>统计</strong>
+        <div id="statsText">等待上传模型…</div>
+      </div>
+    </aside>
+
+    <section class="viewport" id="viewport">
+      <div class="label" id="viewLabel">修复后预览</div>
+      <div class="empty" id="emptyState">
+        <div>
+          <strong>拖入或上传模型</strong>
+          <span>支持 GLB / GLTF / FBX / OBJ<br />上传后自动剔除重叠面</span>
+        </div>
+      </div>
+      <div class="toast" id="toast"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+    import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+    const viewport = document.getElementById('viewport');
+    const fileInput = document.getElementById('fileInput');
+    const fileName = document.getElementById('fileName');
+    const emptyState = document.getElementById('emptyState');
+    const viewOriginalBtn = document.getElementById('viewOriginalBtn');
+    const viewFixedBtn = document.getElementById('viewFixedBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const toleranceRange = document.getElementById('toleranceRange');
+    const toleranceValue = document.getElementById('toleranceValue');
+    const weldCheck = document.getElementById('weldCheck');
+    const statsText = document.getElementById('statsText');
+    const viewLabel = document.getElementById('viewLabel');
+    const toast = document.getElementById('toast');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf7f7f0);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    viewport.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xc4cabd, 1.6));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(5, 8, 6);
+    scene.add(keyLight);
+
+    const grid = new THREE.GridHelper(10, 10, 0xbfc7b8, 0xdfe3d8);
+    grid.position.y = -0.001;
+    scene.add(grid);
+
+    const manager = new THREE.LoadingManager();
+    const gltfLoader = new GLTFLoader(manager);
+    const fbxLoader = new FBXLoader(manager);
+    const objLoader = new OBJLoader(manager);
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('../line_model/vendor/three/examples/jsm/libs/draco/');
+    gltfLoader.setDRACOLoader(dracoLoader);
+
+    let originalRoot = null;
+    let fixedRoot = null;
+    let activeRoot = null;
+    let showingFixed = true;
+    let processing = false;
+    let lastStats = null;
+    let sourceBaseName = 'model';
+
+    function showToast(message, isError = false) {
+      toast.textContent = message;
+      toast.classList.toggle('error', isError);
+      toast.classList.add('show');
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => toast.classList.remove('show'), 2600);
+    }
+
+    function formatTolerance(value) {
+      return `${(value * 100).toFixed(3)}%`;
+    }
+
+    function getTolerance() {
+      return Number(toleranceRange.value) * 1e-5;
+    }
+
+    function updateToleranceLabel() {
+      toleranceValue.textContent = formatTolerance(getTolerance());
+    }
+
+    function getBoundingDiagonal(positions) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let minZ = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let maxZ = -Infinity;
+
+      for (let i = 0; i < positions.length; i += 3) {
+        const x = positions[i];
+        const y = positions[i + 1];
+        const z = positions[i + 2];
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (z < minZ) minZ = z;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+        if (z > maxZ) maxZ = z;
+      }
+
+      const dx = maxX - minX;
+      const dy = maxY - minY;
+      const dz = maxZ - minZ;
+      return Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+    }
+
+    function triangleAreaSq(positions, i0, i1, i2) {
+      const ax = positions[i0 * 3];
+      const ay = positions[i0 * 3 + 1];
+      const az = positions[i0 * 3 + 2];
+      const bx = positions[i1 * 3];
+      const by = positions[i1 * 3 + 1];
+      const bz = positions[i1 * 3 + 2];
+      const cx = positions[i2 * 3];
+      const cy = positions[i2 * 3 + 1];
+      const cz = positions[i2 * 3 + 2];
+      const abx = bx - ax;
+      const aby = by - ay;
+      const abz = bz - az;
+      const acx = cx - ax;
+      const acy = cy - ay;
+      const acz = cz - az;
+      const cxp = aby * acz - abz * acy;
+      const cyp = abz * acx - abx * acz;
+      const czp = abx * acy - aby * acx;
+      return cxp * cxp + cyp * cyp + czp * czp;
+    }
+
+    function quantize(value, step) {
+      return Math.round(value / step) * step;
+    }
+
+    function indexKey(i0, i1, i2) {
+      const sorted = [i0, i1, i2].sort((a, b) => a - b);
+      return `i:${sorted[0]},${sorted[1]},${sorted[2]}`;
+    }
+
+    function positionKey(positions, i0, i1, i2, step) {
+      const keys = [i0, i1, i2].map(index => {
+        const x = quantize(positions[index * 3], step);
+        const y = quantize(positions[index * 3 + 1], step);
+        const z = quantize(positions[index * 3 + 2], step);
+        return `${x},${y},${z}`;
+      }).sort();
+      return `p:${keys.join('|')}`;
+    }
+
+    function removeOverlapFacesFromGeometry(geometry, tolerance) {
+      const working = geometry.index ? geometry : geometry.toNonIndexed();
+      const posAttr = working.getAttribute('position');
+      const positions = posAttr.array;
+      const indexAttr = working.getIndex();
+      const triangleCount = indexAttr.count / 3;
+      const step = Math.max(getBoundingDiagonal(positions) * tolerance, 1e-9);
+      const degenerateAreaSq = (step * step * 0.5) ** 2;
+      const seen = new Set();
+      const kept = [];
+      let removed = 0;
+
+      for (let t = 0; t < triangleCount; t++) {
+        const i0 = indexAttr.getX(t * 3);
+        const i1 = indexAttr.getX(t * 3 + 1);
+        const i2 = indexAttr.getX(t * 3 + 2);
+
+        if (i0 === i1 || i1 === i2 || i0 === i2) {
+          removed += 1;
+          continue;
+        }
+
+        if (triangleAreaSq(positions, i0, i1, i2) <= degenerateAreaSq) {
+          removed += 1;
+          continue;
+        }
+
+        const keys = [
+          indexKey(i0, i1, i2),
+          positionKey(positions, i0, i1, i2, step),
+        ];
+
+        if (keys.some(key => seen.has(key))) {
+          removed += 1;
+          continue;
+        }
+
+        keys.forEach(key => seen.add(key));
+        kept.push(i0, i1, i2);
+      }
+
+      if (removed === 0) {
+        return { geometry: working, removed: 0, triangles: triangleCount };
+      }
+
+      const TypedIndex = positions.length / 3 > 65535 ? Uint32Array : Uint16Array;
+      const nextGeometry = working.clone();
+      nextGeometry.setIndex(new THREE.BufferAttribute(new TypedIndex(kept), 1));
+      nextGeometry.computeVertexNormals();
+      return {
+        geometry: nextGeometry,
+        removed,
+        triangles: kept.length / 3,
+      };
+    }
+
+    function countTriangles(root) {
+      let count = 0;
+      root.traverse(child => {
+        if (!child.isMesh || !child.geometry) return;
+        const geometry = child.geometry;
+        if (geometry.index) {
+          count += geometry.index.count / 3;
+        } else {
+          count += geometry.getAttribute('position').count / 3;
+        }
+      });
+      return count;
+    }
+
+    function disposeObject(object) {
+      object.traverse(child => {
+        if (child.isMesh) {
+          child.geometry?.dispose();
+          if (Array.isArray(child.material)) {
+            child.material.forEach(material => material.dispose?.());
+          } else {
+            child.material?.dispose?.();
+          }
+        }
+      });
+    }
+
+    function cloneMaterials(object) {
+      object.traverse(child => {
+        if (!child.isMesh) return;
+        if (Array.isArray(child.material)) {
+          child.material = child.material.map(material => material.clone());
+        } else if (child.material) {
+          child.material = child.material.clone();
+        }
+      });
+      return object;
+    }
+
+    function processRoot(root, tolerance, weld) {
+      const resultRoot = root.clone(true);
+      cloneMaterials(resultRoot);
+
+      let removedTotal = 0;
+      let beforeTotal = 0;
+      let afterTotal = 0;
+
+      resultRoot.traverse(child => {
+        if (!child.isMesh || !child.geometry) return;
+
+        let geometry = child.geometry.clone();
+        const before = geometry.index
+          ? geometry.index.count / 3
+          : geometry.getAttribute('position').count / 3;
+        beforeTotal += before;
+
+        if (weld) {
+          geometry = mergeVertices(geometry, Math.max(getBoundingDiagonal(geometry.getAttribute('position').array) * tolerance, 1e-9));
+        }
+
+        const { geometry: cleaned, removed, triangles } = removeOverlapFacesFromGeometry(geometry, tolerance);
+        child.geometry.dispose();
+        child.geometry = cleaned;
+        removedTotal += removed;
+        afterTotal += triangles;
+      });
+
+      return {
+        root: resultRoot,
+        removedTotal,
+        beforeTotal,
+        afterTotal,
+      };
+    }
+
+    function fitCameraToObject(object) {
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) return;
+
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+      const distance = maxDim / (2 * Math.tan((camera.fov * Math.PI) / 360)) * 1.35;
+
+      camera.position.copy(center);
+      camera.position.x += distance * 0.85;
+      camera.position.y += distance * 0.55;
+      camera.position.z += distance * 0.85;
+      camera.near = Math.max(distance / 1000, 0.001);
+      camera.far = distance * 100;
+      camera.updateProjectionMatrix();
+      controls.target.copy(center);
+      controls.update();
+
+      grid.position.y = box.min.y - maxDim * 0.01;
+      const gridSize = Math.max(maxDim * 2.2, 2);
+      grid.scale.set(gridSize / 10, 1, gridSize / 10);
+    }
+
+    function setActiveRoot(root, label) {
+      if (activeRoot) scene.remove(activeRoot);
+      activeRoot = root;
+      if (activeRoot) {
+        scene.add(activeRoot);
+        fitCameraToObject(activeRoot);
+        emptyState.style.display = 'none';
+      } else {
+        emptyState.style.display = 'grid';
+      }
+      viewLabel.textContent = label;
+    }
+
+    function updateStats(stats) {
+      if (!stats) {
+        statsText.textContent = '等待上传模型…';
+        return;
+      }
+
+      statsText.innerHTML = `
+        原始三角面：${stats.beforeTotal.toLocaleString()}<br />
+        剔除重叠面：<span class="removed">${stats.removedTotal.toLocaleString()}</span><br />
+        剩余三角面：${stats.afterTotal.toLocaleString()}<br />
+        容差：${formatTolerance(stats.tolerance)}${stats.weld ? ' · 已合并顶点' : ''}
+      `;
+    }
+
+    function updateViewButtons() {
+      viewOriginalBtn.classList.toggle('active', !showingFixed);
+      viewFixedBtn.classList.toggle('active', showingFixed);
+      viewOriginalBtn.disabled = !originalRoot;
+      viewFixedBtn.disabled = !fixedRoot;
+      exportBtn.disabled = !fixedRoot;
+    }
+
+    function showCurrentView() {
+      if (showingFixed && fixedRoot) {
+        setActiveRoot(fixedRoot, '修复后预览');
+      } else if (originalRoot) {
+        setActiveRoot(originalRoot, '原始模型预览');
+      }
+      updateViewButtons();
+    }
+
+    async function loadFile(file) {
+      if (processing) return;
+      processing = true;
+      fileInput.value = '';
+
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      sourceBaseName = file.name.replace(/\.[^.]+$/, '') || 'model';
+      fileName.textContent = `${file.name} — 处理中…`;
+
+      try {
+        const url = URL.createObjectURL(file);
+        let loaded;
+
+        if (ext === 'glb' || ext === 'gltf') {
+          loaded = await gltfLoader.loadAsync(url);
+        } else if (ext === 'fbx') {
+          loaded = { scene: await fbxLoader.loadAsync(url) };
+        } else if (ext === 'obj') {
+          loaded = { scene: await objLoader.loadAsync(url) };
+        } else {
+          throw new Error('不支持的格式，请上传 GLB / GLTF / FBX / OBJ');
+        }
+
+        URL.revokeObjectURL(url);
+
+        if (originalRoot) disposeObject(originalRoot);
+        if (fixedRoot) disposeObject(fixedRoot);
+
+        originalRoot = loaded.scene;
+        cloneMaterials(originalRoot);
+
+        const tolerance = getTolerance();
+        const weld = weldCheck.checked;
+        const processed = processRoot(originalRoot, tolerance, weld);
+
+        fixedRoot = processed.root;
+        lastStats = {
+          beforeTotal: processed.beforeTotal,
+          removedTotal: processed.removedTotal,
+          afterTotal: processed.afterTotal,
+          tolerance,
+          weld,
+        };
+
+        showingFixed = true;
+        showCurrentView();
+        updateStats(lastStats);
+
+        fileName.textContent = `${file.name} — 已剔除 ${processed.removedTotal.toLocaleString()} 个重叠面`;
+        showToast(processed.removedTotal > 0
+          ? `已剔除 ${processed.removedTotal.toLocaleString()} 个重叠三角面`
+          : '未发现重叠面，模型无需修改');
+      } catch (error) {
+        console.error(error);
+        fileName.textContent = file.name;
+        showToast(error.message || '加载或处理失败', true);
+      } finally {
+        processing = false;
+        updateViewButtons();
+      }
+    }
+
+    function downloadBlob(blob, name) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    function exportFixedGlb() {
+      if (!fixedRoot) return;
+
+      new GLTFExporter().parse(
+        fixedRoot,
+        result => {
+          downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), `${sourceBaseName}-no-zfighting.glb`);
+          showToast('GLB 已导出');
+        },
+        error => {
+          console.error(error);
+          showToast('导出失败', true);
+        },
+        { binary: true },
+      );
+    }
+
+    function resizeRenderer() {
+      const width = Math.max(viewport.clientWidth, 1);
+      const height = Math.max(viewport.clientHeight, 1);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      if (file) loadFile(file);
+    });
+
+    viewport.addEventListener('dragover', event => {
+      event.preventDefault();
+    });
+
+    viewport.addEventListener('drop', event => {
+      event.preventDefault();
+      const file = event.dataTransfer?.files?.[0];
+      if (file) loadFile(file);
+    });
+
+    viewOriginalBtn.addEventListener('click', () => {
+      showingFixed = false;
+      showCurrentView();
+    });
+
+    viewFixedBtn.addEventListener('click', () => {
+      showingFixed = true;
+      showCurrentView();
+    });
+
+    exportBtn.addEventListener('click', exportFixedGlb);
+
+    toleranceRange.addEventListener('input', updateToleranceLabel);
+
+    toleranceRange.addEventListener('change', () => {
+      if (!originalRoot || processing) return;
+      const tolerance = getTolerance();
+      const weld = weldCheck.checked;
+
+      if (fixedRoot) disposeObject(fixedRoot);
+      const processed = processRoot(originalRoot, tolerance, weld);
+      fixedRoot = processed.root;
+      lastStats = {
+        beforeTotal: processed.beforeTotal,
+        removedTotal: processed.removedTotal,
+        afterTotal: processed.afterTotal,
+        tolerance,
+        weld,
+      };
+      updateStats(lastStats);
+      showCurrentView();
+      showToast(`已重新处理，剔除 ${processed.removedTotal.toLocaleString()} 个重叠面`);
+    });
+
+    weldCheck.addEventListener('change', () => {
+      toleranceRange.dispatchEvent(new Event('change'));
+    });
+
+    window.addEventListener('resize', resizeRenderer);
+    updateToleranceLabel();
+    updateViewButtons();
+    resizeRenderer();
+    animate();
+  </script>
+</body>
+
+</html>
