@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>重叠面剔除 — 修复 Z-Fighting</title>
+  <title>重叠面修复 — 修复 Z-Fighting</title>
   <style>
     :root {
       color-scheme: dark;
@@ -58,6 +58,10 @@
       gap: 12px;
     }
 
+    .title > div:last-child {
+      min-width: 0;
+    }
+
     .badge {
       width: 36px;
       height: 36px;
@@ -82,6 +86,7 @@
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
+      overflow-wrap: anywhere;
     }
 
     .actions {
@@ -97,7 +102,8 @@
     }
 
     button,
-    .upload {
+    .upload,
+    select {
       height: 38px;
       border: 1px solid var(--soft-line);
       background: #121711;
@@ -115,7 +121,8 @@
     }
 
     button:hover,
-    .upload:hover {
+    .upload:hover,
+    select:hover {
       border-color: rgba(223, 255, 79, 0.58);
       background: var(--panel-2);
     }
@@ -125,6 +132,18 @@
       cursor: not-allowed;
       border-color: rgba(255, 255, 255, 0.08);
       background: #111510;
+    }
+
+    select {
+      width: 100%;
+      color: var(--text);
+      padding-right: 28px;
+    }
+
+    input:disabled,
+    select:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
     }
 
     button.active {
@@ -172,6 +191,7 @@
       font-size: 12px;
       line-height: 1.65;
       color: #5a6556;
+      overflow-wrap: anywhere;
     }
 
     .field {
@@ -191,6 +211,7 @@
       font-size: 11px;
       color: #6b7567;
       line-height: 1.5;
+      overflow-wrap: anywhere;
     }
 
     .field input[type="range"] {
@@ -322,6 +343,22 @@
         grid-template-columns: 1fr;
       }
 
+      .sub {
+        display: none;
+      }
+
+      .actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        justify-content: stretch;
+      }
+
+      .actions button,
+      .actions .upload {
+        width: 100%;
+        padding: 0 8px;
+      }
+
       .workspace {
         grid-template-columns: 1fr;
         grid-template-rows: auto 1fr;
@@ -349,8 +386,8 @@
     <div class="title">
       <div class="badge">Z</div>
       <div>
-        <h1>重叠面剔除</h1>
-        <div id="fileName" class="sub">上传 GLB / GLTF / FBX / OBJ，自动去除共面重叠三角面，修复 Z-Fighting</div>
+        <h1>重叠面修复</h1>
+        <div id="fileName" class="sub">上传 GLB / GLTF / FBX / OBJ，剔除或微偏移重复三角面，修复 Z-Fighting</div>
       </div>
     </div>
     <div class="actions">
@@ -366,13 +403,28 @@
     <aside class="sidebar">
       <h2>处理说明</h2>
       <p class="hint">
-        Z-Fighting（深度冲突）常见于同一位置叠了两层完全重合的三角面。本工具按空间位置识别并剔除重复面，保留一层，从而消除闪烁。
+        Z-Fighting（深度冲突）常见于同一位置叠了两层完全重合的三角面。剔除适合清理确定重复的面；微偏移会保留重复面，并只把后出现的重复三角面沿法线挪开极小距离。
       </p>
 
       <div class="field">
-        <label for="toleranceRange">位置容差：<span id="toleranceValue">0.005%</span></label>
+        <label for="modeSelect">修复模式</label>
+        <select id="modeSelect">
+          <option value="offset" selected>微偏移重复面</option>
+          <option value="remove">剔除重复面</option>
+        </select>
+        <small>微偏移更保守，会保留两层面；剔除更干净，但只适合确认完全重复的三角面。</small>
+      </div>
+
+      <div class="field">
+        <label for="toleranceRange">重叠识别容差：<span id="toleranceValue">0.005%</span></label>
         <input id="toleranceRange" type="range" min="1" max="100" step="1" value="5" />
-        <small>相对模型尺寸的量化精度。模型很大或面仍闪烁时可适当调大。</small>
+        <small>相对模型尺寸的量化精度。数值越大，越容易把位置接近的三角面识别为重复。</small>
+      </div>
+
+      <div class="field">
+        <label for="offsetRange">微偏移量：<span id="offsetValue">对角线 × 1.0e-6</span></label>
+        <input id="offsetRange" type="range" min="-8" max="-3" step="0.25" value="-6" />
+        <small>按每个网格的包围盒对角线换算。默认很小，通常先从 1e-6 附近试起。</small>
       </div>
 
       <div class="field">
@@ -380,7 +432,7 @@
           <input id="weldCheck" type="checkbox" checked />
           先合并相近顶点
         </label>
-        <small>将距离极近的顶点焊接到一起，有助于识别「索引不同但位置重合」的重叠面。</small>
+        <small>仅用于剔除模式。将距离极近的顶点焊接到一起，有助于识别「索引不同但位置重合」的重叠面。</small>
       </div>
 
       <div class="stats" id="statsPanel">
@@ -394,7 +446,7 @@
       <div class="empty" id="emptyState">
         <div>
           <strong>拖入或上传模型</strong>
-          <span>支持 GLB / GLTF / FBX / OBJ<br />上传后自动剔除重叠面</span>
+          <span>支持 GLB / GLTF / FBX / OBJ<br />上传后自动修复重叠面</span>
         </div>
       </div>
       <div class="toast" id="toast"></div>
@@ -418,8 +470,11 @@
     const viewOriginalBtn = document.getElementById('viewOriginalBtn');
     const viewFixedBtn = document.getElementById('viewFixedBtn');
     const exportBtn = document.getElementById('exportBtn');
+    const modeSelect = document.getElementById('modeSelect');
     const toleranceRange = document.getElementById('toleranceRange');
     const toleranceValue = document.getElementById('toleranceValue');
+    const offsetRange = document.getElementById('offsetRange');
+    const offsetValue = document.getElementById('offsetValue');
     const weldCheck = document.getElementById('weldCheck');
     const statsText = document.getElementById('statsText');
     const viewLabel = document.getElementById('viewLabel');
@@ -462,6 +517,12 @@
     let processing = false;
     let lastStats = null;
     let sourceBaseName = 'model';
+    let sourceFileName = '';
+
+    const MODE_LABELS = {
+      offset: '微偏移重复面',
+      remove: '剔除重复面',
+    };
 
     function showToast(message, isError = false) {
       toast.textContent = message;
@@ -475,12 +536,53 @@
       return `${(value * 100).toFixed(3)}%`;
     }
 
+    function formatOffsetRatio(value) {
+      return `对角线 × ${value.toExponential(1)}`;
+    }
+
+    function formatLength(value) {
+      if (!Number.isFinite(value) || value === 0) return '0';
+      const abs = Math.abs(value);
+      if (abs >= 1) return value.toFixed(4).replace(/\.?0+$/, '');
+      if (abs >= 0.001) return value.toFixed(6).replace(/\.?0+$/, '');
+      return value.toExponential(2);
+    }
+
+    function getMode() {
+      return modeSelect.value;
+    }
+
     function getTolerance() {
       return Number(toleranceRange.value) * 1e-5;
     }
 
+    function getOffsetRatio() {
+      return 10 ** Number(offsetRange.value);
+    }
+
     function updateToleranceLabel() {
       toleranceValue.textContent = formatTolerance(getTolerance());
+    }
+
+    function updateOffsetLabel() {
+      offsetValue.textContent = formatOffsetRatio(getOffsetRatio());
+    }
+
+    function updateControlState() {
+      const mode = getMode();
+      const usesOffset = mode === 'offset';
+      offsetRange.disabled = !usesOffset;
+      weldCheck.disabled = mode !== 'remove';
+    }
+
+    function getProcessOptions() {
+      const mode = getMode();
+      return {
+        mode,
+        tolerance: getTolerance(),
+        offsetRatio: getOffsetRatio(),
+        weld: mode === 'remove' && weldCheck.checked,
+      };
     }
 
     function getBoundingDiagonal(positions) {
@@ -550,8 +652,69 @@
       return `p:${keys.join('|')}`;
     }
 
+    function ensureIndexedGeometry(geometry) {
+      if (geometry.index) return geometry;
+
+      const indexed = geometry.clone();
+      const vertexCount = indexed.getAttribute('position').count;
+      const TypedIndex = vertexCount > 65535 ? Uint32Array : Uint16Array;
+      const indices = new TypedIndex(vertexCount);
+      for (let i = 0; i < vertexCount; i++) {
+        indices[i] = i;
+      }
+      indexed.setIndex(new THREE.BufferAttribute(indices, 1));
+      return indexed;
+    }
+
+    function appendGroup(groups, materialIndex) {
+      const last = groups[groups.length - 1];
+      if (last && last.materialIndex === materialIndex) {
+        last.count += 3;
+        return;
+      }
+
+      const start = last ? last.start + last.count : 0;
+      groups.push({ start, count: 3, materialIndex });
+    }
+
+    function offsetTriangleByNormal(positions, i0, i1, i2, distance) {
+      const ax = positions[i0 * 3];
+      const ay = positions[i0 * 3 + 1];
+      const az = positions[i0 * 3 + 2];
+      const bx = positions[i1 * 3];
+      const by = positions[i1 * 3 + 1];
+      const bz = positions[i1 * 3 + 2];
+      const cx = positions[i2 * 3];
+      const cy = positions[i2 * 3 + 1];
+      const cz = positions[i2 * 3 + 2];
+      const abx = bx - ax;
+      const aby = by - ay;
+      const abz = bz - az;
+      const acx = cx - ax;
+      const acy = cy - ay;
+      const acz = cz - az;
+      const nx = aby * acz - abz * acy;
+      const ny = abz * acx - abx * acz;
+      const nz = abx * acy - aby * acx;
+      const length = Math.sqrt(nx * nx + ny * ny + nz * nz);
+
+      if (length <= 1e-12) return false;
+
+      const dx = (nx / length) * distance;
+      const dy = (ny / length) * distance;
+      const dz = (nz / length) * distance;
+
+      [i0, i1, i2].forEach(index => {
+        positions[index * 3] += dx;
+        positions[index * 3 + 1] += dy;
+        positions[index * 3 + 2] += dz;
+      });
+
+      return true;
+    }
+
     function removeOverlapFacesFromGeometry(geometry, tolerance) {
-      const working = geometry.index ? geometry : geometry.toNonIndexed();
+      const working = ensureIndexedGeometry(geometry);
       const posAttr = working.getAttribute('position');
       const positions = posAttr.array;
       const indexAttr = working.getIndex();
@@ -560,12 +723,26 @@
       const degenerateAreaSq = (step * step * 0.5) ** 2;
       const seen = new Set();
       const kept = [];
+      const keptGroups = [];
+      const sourceGroups = working.groups.length
+        ? working.groups
+        : [{ start: 0, count: indexAttr.count, materialIndex: 0 }];
+      let groupCursor = 0;
       let removed = 0;
 
       for (let t = 0; t < triangleCount; t++) {
+        const indexStart = t * 3;
+        while (
+          groupCursor < sourceGroups.length - 1 &&
+          indexStart >= sourceGroups[groupCursor].start + sourceGroups[groupCursor].count
+        ) {
+          groupCursor += 1;
+        }
+
         const i0 = indexAttr.getX(t * 3);
         const i1 = indexAttr.getX(t * 3 + 1);
         const i2 = indexAttr.getX(t * 3 + 2);
+        const materialIndex = sourceGroups[groupCursor]?.materialIndex ?? 0;
 
         if (i0 === i1 || i1 === i2 || i0 === i2) {
           removed += 1;
@@ -589,6 +766,7 @@
 
         keys.forEach(key => seen.add(key));
         kept.push(i0, i1, i2);
+        appendGroup(keptGroups, materialIndex);
       }
 
       if (removed === 0) {
@@ -598,11 +776,63 @@
       const TypedIndex = positions.length / 3 > 65535 ? Uint32Array : Uint16Array;
       const nextGeometry = working.clone();
       nextGeometry.setIndex(new THREE.BufferAttribute(new TypedIndex(kept), 1));
+      nextGeometry.clearGroups();
+      keptGroups.forEach(group => nextGeometry.addGroup(group.start, group.count, group.materialIndex));
       nextGeometry.computeVertexNormals();
       return {
         geometry: nextGeometry,
         removed,
         triangles: kept.length / 3,
+      };
+    }
+
+    function offsetOverlapFacesFromGeometry(geometry, tolerance, offsetRatio) {
+      const working = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+      const posAttr = working.getAttribute('position');
+      const positions = posAttr.array;
+      const triangleCount = posAttr.count / 3;
+      const diagonal = getBoundingDiagonal(positions);
+      const step = Math.max(diagonal * tolerance, 1e-9);
+      const offsetDistance = Math.max(diagonal * offsetRatio, 1e-15);
+      const degenerateAreaSq = (step * step * 0.5) ** 2;
+      const seen = new Map();
+      let offsetFaces = 0;
+      let maxOffsetDistance = 0;
+
+      for (let t = 0; t < triangleCount; t++) {
+        const i0 = t * 3;
+        const i1 = i0 + 1;
+        const i2 = i0 + 2;
+
+        if (triangleAreaSq(positions, i0, i1, i2) <= degenerateAreaSq) {
+          continue;
+        }
+
+        const key = positionKey(positions, i0, i1, i2, step);
+        const layer = seen.get(key) || 0;
+        seen.set(key, layer + 1);
+
+        if (layer === 0) continue;
+
+        const distance = offsetDistance * layer;
+        if (offsetTriangleByNormal(positions, i0, i1, i2, distance)) {
+          offsetFaces += 1;
+          maxOffsetDistance = Math.max(maxOffsetDistance, Math.abs(distance));
+        }
+      }
+
+      posAttr.needsUpdate = true;
+      if (!working.getAttribute('normal')) {
+        working.computeVertexNormals();
+      }
+      working.computeBoundingBox();
+      working.computeBoundingSphere();
+
+      return {
+        geometry: working,
+        offsetFaces,
+        triangles: triangleCount,
+        maxOffsetDistance,
       };
     }
 
@@ -645,13 +875,15 @@
       return object;
     }
 
-    function processRoot(root, tolerance, weld) {
+    function processRoot(root, options) {
       const resultRoot = root.clone(true);
       cloneMaterials(resultRoot);
 
       let removedTotal = 0;
+      let offsetTotal = 0;
       let beforeTotal = 0;
       let afterTotal = 0;
+      let maxOffsetDistance = 0;
 
       resultRoot.traverse(child => {
         if (!child.isMesh || !child.geometry) return;
@@ -662,22 +894,36 @@
           : geometry.getAttribute('position').count / 3;
         beforeTotal += before;
 
-        if (weld) {
-          geometry = mergeVertices(geometry, Math.max(getBoundingDiagonal(geometry.getAttribute('position').array) * tolerance, 1e-9));
+        if (options.mode === 'remove' && options.weld) {
+          geometry = mergeVertices(
+            geometry,
+            Math.max(getBoundingDiagonal(geometry.getAttribute('position').array) * options.tolerance, 1e-9),
+          );
         }
 
-        const { geometry: cleaned, removed, triangles } = removeOverlapFacesFromGeometry(geometry, tolerance);
-        child.geometry.dispose();
+        if (options.mode === 'remove') {
+          const { geometry: cleaned, removed, triangles } = removeOverlapFacesFromGeometry(geometry, options.tolerance);
+          child.geometry = cleaned;
+          removedTotal += removed;
+          afterTotal += triangles;
+          return;
+        }
+
+        const { geometry: cleaned, offsetFaces, triangles, maxOffsetDistance: meshMaxOffset } =
+          offsetOverlapFacesFromGeometry(geometry, options.tolerance, options.offsetRatio);
         child.geometry = cleaned;
-        removedTotal += removed;
+        offsetTotal += offsetFaces;
         afterTotal += triangles;
+        maxOffsetDistance = Math.max(maxOffsetDistance, meshMaxOffset);
       });
 
       return {
         root: resultRoot,
         removedTotal,
+        offsetTotal,
         beforeTotal,
         afterTotal,
+        maxOffsetDistance,
       };
     }
 
@@ -724,11 +970,19 @@
         return;
       }
 
+      const modeLabel = MODE_LABELS[stats.mode] || stats.mode;
+      const detailLine = stats.mode === 'offset'
+        ? `微偏移量：${formatOffsetRatio(stats.offsetRatio)} · 最大 ${formatLength(stats.maxOffsetDistance)}`
+        : `顶点处理：${stats.weld ? '已合并相近顶点' : '未合并顶点'}`;
+
       statsText.innerHTML = `
+        修复模式：${modeLabel}<br />
         原始三角面：${stats.beforeTotal.toLocaleString()}<br />
         剔除重叠面：<span class="removed">${stats.removedTotal.toLocaleString()}</span><br />
+        微偏移重叠面：<span class="removed">${stats.offsetTotal.toLocaleString()}</span><br />
         剩余三角面：${stats.afterTotal.toLocaleString()}<br />
-        容差：${formatTolerance(stats.tolerance)}${stats.weld ? ' · 已合并顶点' : ''}
+        识别容差：${formatTolerance(stats.tolerance)}<br />
+        ${detailLine}
       `;
     }
 
@@ -749,6 +1003,53 @@
       updateViewButtons();
     }
 
+    function makeStats(processed, options) {
+      return {
+        beforeTotal: processed.beforeTotal,
+        removedTotal: processed.removedTotal,
+        offsetTotal: processed.offsetTotal,
+        afterTotal: processed.afterTotal,
+        maxOffsetDistance: processed.maxOffsetDistance,
+        mode: options.mode,
+        tolerance: options.tolerance,
+        offsetRatio: options.offsetRatio,
+        weld: options.weld,
+      };
+    }
+
+    function getProcessSummary(processed, options) {
+      if (options.mode === 'offset') {
+        return processed.offsetTotal > 0
+          ? `已微偏移 ${processed.offsetTotal.toLocaleString()} 个重复三角面`
+          : '未发现可微偏移的重复面';
+      }
+
+      return processed.removedTotal > 0
+        ? `已剔除 ${processed.removedTotal.toLocaleString()} 个重复三角面`
+        : '未发现可剔除的重复面';
+    }
+
+    function reprocessCurrent(showMessage = true) {
+      if (!originalRoot || processing) return;
+
+      const options = getProcessOptions();
+      if (fixedRoot) disposeObject(fixedRoot);
+
+      const processed = processRoot(originalRoot, options);
+      fixedRoot = processed.root;
+      lastStats = makeStats(processed, options);
+      updateStats(lastStats);
+      showCurrentView();
+
+      if (showMessage) {
+        const summary = getProcessSummary(processed, options);
+        if (sourceFileName) {
+          fileName.textContent = `${sourceFileName} — ${summary}`;
+        }
+        showToast(summary);
+      }
+    }
+
     async function loadFile(file) {
       if (processing) return;
       processing = true;
@@ -756,6 +1057,7 @@
 
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
       sourceBaseName = file.name.replace(/\.[^.]+$/, '') || 'model';
+      sourceFileName = file.name;
       fileName.textContent = `${file.name} — 处理中…`;
 
       try {
@@ -780,27 +1082,18 @@
         originalRoot = loaded.scene;
         cloneMaterials(originalRoot);
 
-        const tolerance = getTolerance();
-        const weld = weldCheck.checked;
-        const processed = processRoot(originalRoot, tolerance, weld);
+        const options = getProcessOptions();
+        const processed = processRoot(originalRoot, options);
 
         fixedRoot = processed.root;
-        lastStats = {
-          beforeTotal: processed.beforeTotal,
-          removedTotal: processed.removedTotal,
-          afterTotal: processed.afterTotal,
-          tolerance,
-          weld,
-        };
+        lastStats = makeStats(processed, options);
 
         showingFixed = true;
         showCurrentView();
         updateStats(lastStats);
 
-        fileName.textContent = `${file.name} — 已剔除 ${processed.removedTotal.toLocaleString()} 个重叠面`;
-        showToast(processed.removedTotal > 0
-          ? `已剔除 ${processed.removedTotal.toLocaleString()} 个重叠三角面`
-          : '未发现重叠面，模型无需修改');
+        fileName.textContent = `${file.name} — ${getProcessSummary(processed, options)}`;
+        showToast(getProcessSummary(processed, options));
       } catch (error) {
         console.error(error);
         fileName.textContent = file.name;
@@ -877,34 +1170,31 @@
 
     exportBtn.addEventListener('click', exportFixedGlb);
 
+    modeSelect.addEventListener('change', () => {
+      updateControlState();
+      reprocessCurrent();
+    });
+
     toleranceRange.addEventListener('input', updateToleranceLabel);
 
     toleranceRange.addEventListener('change', () => {
-      if (!originalRoot || processing) return;
-      const tolerance = getTolerance();
-      const weld = weldCheck.checked;
+      reprocessCurrent();
+    });
 
-      if (fixedRoot) disposeObject(fixedRoot);
-      const processed = processRoot(originalRoot, tolerance, weld);
-      fixedRoot = processed.root;
-      lastStats = {
-        beforeTotal: processed.beforeTotal,
-        removedTotal: processed.removedTotal,
-        afterTotal: processed.afterTotal,
-        tolerance,
-        weld,
-      };
-      updateStats(lastStats);
-      showCurrentView();
-      showToast(`已重新处理，剔除 ${processed.removedTotal.toLocaleString()} 个重叠面`);
+    offsetRange.addEventListener('input', updateOffsetLabel);
+
+    offsetRange.addEventListener('change', () => {
+      reprocessCurrent();
     });
 
     weldCheck.addEventListener('change', () => {
-      toleranceRange.dispatchEvent(new Event('change'));
+      reprocessCurrent();
     });
 
     window.addEventListener('resize', resizeRenderer);
     updateToleranceLabel();
+    updateOffsetLabel();
+    updateControlState();
     updateViewButtons();
     resizeRenderer();
     animate();
