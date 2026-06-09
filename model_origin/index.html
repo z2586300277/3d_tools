@@ -1,0 +1,1114 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模型原点设置</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #121512;
+      --paper: #f7f7f0;
+      --panel: #171b16;
+      --panel-2: #20271e;
+      --soft-line: rgba(255, 255, 255, 0.14);
+      --text: #f4f7ef;
+      --muted: #a9b3a1;
+      --acid: #dfff4f;
+      --cyan: #75d4ff;
+      --warn: #ffb347;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: var(--panel);
+      color: var(--text);
+      font-family: "Bahnschrift", "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+
+    body {
+      display: grid;
+      grid-template-rows: 60px 1fr;
+    }
+
+    .topbar {
+      display: grid;
+      grid-template-columns: minmax(240px, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--soft-line);
+      background:
+        linear-gradient(90deg, rgba(223, 255, 79, 0.08), transparent 36%),
+        var(--panel);
+    }
+
+    .title {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .title > div:last-child {
+      min-width: 0;
+    }
+
+    .badge {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(223, 255, 79, 0.55);
+      color: var(--acid);
+      font-weight: 800;
+      background: #111510;
+      font-size: 11px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.1;
+    }
+
+    .sub {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    #fileInput {
+      display: none;
+    }
+
+    button,
+    .upload {
+      height: 38px;
+      border: 1px solid var(--soft-line);
+      background: #121711;
+      color: var(--text);
+      padding: 0 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+    }
+
+    button:hover,
+    .upload:hover {
+      border-color: rgba(223, 255, 79, 0.58);
+      background: var(--panel-2);
+    }
+
+    button:disabled {
+      color: #697164;
+      cursor: not-allowed;
+      border-color: rgba(255, 255, 255, 0.08);
+      background: #111510;
+    }
+
+    button.active {
+      border-color: rgba(223, 255, 79, 0.72);
+      color: var(--acid);
+      background: #20271e;
+    }
+
+    .primary {
+      color: #111510;
+      background: var(--acid);
+      border-color: var(--acid);
+      font-weight: 700;
+    }
+
+    .primary:hover:not(:disabled) {
+      color: #111510;
+      background: #e7ff78;
+    }
+
+    .workspace {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 300px 1fr;
+    }
+
+    .sidebar {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px 14px 24px;
+      border-right: 1px solid var(--soft-line);
+      background: var(--panel);
+    }
+
+    .sidebar h2 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--acid);
+    }
+
+    .hint {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 13px;
+    }
+
+    .field small {
+      display: block;
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .field label.inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .field label.inline input {
+      accent-color: var(--acid);
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .preset-grid button {
+      width: 100%;
+      height: 40px;
+      font-size: 12px;
+      padding: 0 8px;
+    }
+
+    .coord-row {
+      display: grid;
+      grid-template-columns: 18px 1fr;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .coord-row span {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .coord-row input {
+      width: 100%;
+      height: 34px;
+      border: 1px solid var(--soft-line);
+      background: #121711;
+      color: var(--text);
+      padding: 0 10px;
+      font: inherit;
+      font-size: 13px;
+    }
+
+    .coord-row input:focus {
+      outline: none;
+      border-color: rgba(223, 255, 79, 0.55);
+    }
+
+    .stats {
+      margin-top: 18px;
+      padding: 12px;
+      border: 1px solid var(--soft-line);
+      background: #121711;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .stats strong {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+
+    .stats .ok {
+      color: var(--cyan);
+    }
+
+    .viewport {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      background:
+        linear-gradient(rgba(18, 21, 18, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(18, 21, 18, 0.035) 1px, transparent 1px),
+        var(--paper);
+      background-size: 32px 32px;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .label {
+      position: absolute;
+      left: 14px;
+      top: 14px;
+      z-index: 2;
+      padding: 7px 10px;
+      border: 1px solid rgba(18, 21, 18, 0.14);
+      background: rgba(255, 255, 255, 0.68);
+      color: var(--ink);
+      backdrop-filter: blur(8px);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .empty {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: rgba(18, 21, 18, 0.55);
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .empty strong {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 18px;
+      color: rgba(18, 21, 18, 0.82);
+    }
+
+    .empty span {
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .toast {
+      position: absolute;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%) translateY(12px);
+      z-index: 3;
+      padding: 10px 14px;
+      border: 1px solid rgba(18, 21, 18, 0.12);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--ink);
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast.error {
+      border-color: rgba(255, 90, 90, 0.35);
+      background: rgba(255, 240, 240, 0.96);
+    }
+
+    @media (max-width: 900px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+
+      .sidebar {
+        max-height: 46vh;
+        border-right: none;
+        border-bottom: 1px solid var(--soft-line);
+      }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../line_model/vendor/three/build/three.module.js",
+        "three/addons/": "../line_model/vendor/three/examples/jsm/",
+        "three/examples/jsm/": "../line_model/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="title">
+      <div class="badge">O</div>
+      <div>
+        <h1>模型原点设置</h1>
+        <div class="sub" id="fileName">上传 GLB / GLTF / FBX / OBJ，一键调整模型原点</div>
+      </div>
+    </div>
+    <div class="actions">
+      <label class="upload" for="fileInput">上传模型</label>
+      <input id="fileInput" type="file" accept=".glb,.gltf,.fbx,.obj,model/gltf-binary,model/gltf+json" />
+      <button id="viewOriginalBtn" type="button" disabled>原始</button>
+      <button id="viewAdjustedBtn" type="button" class="active" disabled>已调整</button>
+      <button id="exportBtn" class="primary" type="button" disabled>导出 GLB</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <h2>原点预设</h2>
+      <p class="hint">
+        将所选点移动到世界坐标 (0, 0, 0)。绿色轴为当前原点，网格地面在 Y=0。
+        可拖拽三轴 Gizmo 微调原点，或开启「点击拾取」在模型表面选点。
+      </p>
+
+      <div class="field">
+        <div class="preset-grid">
+          <button type="button" class="presetBtn" data-preset="center" disabled>几何中心</button>
+          <button type="button" class="presetBtn" data-preset="bottom" disabled>底部中心</button>
+          <button type="button" class="presetBtn" data-preset="top" disabled>顶部中心</button>
+          <button type="button" class="presetBtn" data-preset="min" disabled>最小角点</button>
+        </div>
+        <small>底部中心适合落地摆放；几何中心适合对称旋转。</small>
+      </div>
+
+      <div class="field">
+        <label>自定义原点坐标</label>
+        <div class="coord-row">
+          <span>X</span>
+          <input id="customX" type="number" step="any" disabled />
+        </div>
+        <div class="coord-row">
+          <span>Y</span>
+          <input id="customY" type="number" step="any" disabled />
+        </div>
+        <div class="coord-row">
+          <span>Z</span>
+          <input id="customZ" type="number" step="any" disabled />
+        </div>
+        <button id="applyCustomBtn" type="button" style="width:100%;margin-top:4px;" disabled>应用自定义原点</button>
+      </div>
+
+      <div class="field">
+        <label class="inline">
+          <input id="dragModeCheck" type="checkbox" checked disabled />
+          拖拽调整原点（拖动视口内三轴 Gizmo）
+        </label>
+      </div>
+
+      <div class="field">
+        <label class="inline">
+          <input id="pickModeCheck" type="checkbox" disabled />
+          点击拾取原点（在视口中点击模型）
+        </label>
+      </div>
+
+      <div class="field">
+        <label class="inline">
+          <input id="bakeCheck" type="checkbox" checked />
+          导出前烘焙到顶点（推荐）
+        </label>
+        <small>烘焙后根节点无偏移，兼容性更好；关闭则仅通过根节点平移实现。</small>
+      </div>
+
+      <div class="stats" id="statsPanel">
+        <strong>模型信息</strong>
+        <div id="statsText">等待上传模型…</div>
+      </div>
+    </aside>
+
+    <section class="viewport" id="viewport">
+      <div class="label" id="viewLabel">已调整预览 · 绿轴 = 原点 · 可拖拽 Gizmo</div>
+      <div class="empty" id="emptyState">
+        <div>
+          <strong>拖入或上传模型</strong>
+          <span>支持 GLB / GLTF / FBX / OBJ<br />选择预设、拖拽 Gizmo 或点击模型设置原点</span>
+        </div>
+      </div>
+      <div class="toast" id="toast"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { TransformControls } from 'three/addons/controls/TransformControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+    const viewport = document.getElementById('viewport');
+    const fileInput = document.getElementById('fileInput');
+    const fileName = document.getElementById('fileName');
+    const emptyState = document.getElementById('emptyState');
+    const viewOriginalBtn = document.getElementById('viewOriginalBtn');
+    const viewAdjustedBtn = document.getElementById('viewAdjustedBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const presetBtns = Array.from(document.querySelectorAll('.presetBtn'));
+    const customX = document.getElementById('customX');
+    const customY = document.getElementById('customY');
+    const customZ = document.getElementById('customZ');
+    const applyCustomBtn = document.getElementById('applyCustomBtn');
+    const dragModeCheck = document.getElementById('dragModeCheck');
+    const pickModeCheck = document.getElementById('pickModeCheck');
+    const bakeCheck = document.getElementById('bakeCheck');
+    const statsText = document.getElementById('statsText');
+    const viewLabel = document.getElementById('viewLabel');
+    const toast = document.getElementById('toast');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf7f7f0);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.001, 100000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    viewport.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xc4cabd, 1.35));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+    keyLight.position.set(5, 8, 6);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.55);
+    fillLight.position.set(-4, 2, -3);
+    scene.add(fillLight);
+
+    const grid = new THREE.GridHelper(20, 20, 0xbfc7b8, 0xdfe3d8);
+    scene.add(grid);
+
+    const axes = new THREE.AxesHelper(1.5);
+    axes.renderOrder = 10;
+    scene.add(axes);
+
+    const originHandle = new THREE.Object3D();
+    originHandle.name = 'OriginHandle';
+    scene.add(originHandle);
+
+    const originMarker = new THREE.Mesh(
+      new THREE.SphereGeometry(0.04, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xff4444, depthTest: false, transparent: true, opacity: 0.85 }),
+    );
+    originMarker.renderOrder = 11;
+    originHandle.add(originMarker);
+
+    const transformControls = new TransformControls(camera, renderer.domElement);
+    transformControls.setMode('translate');
+    transformControls.setSpace('world');
+    transformControls.setSize(0.72);
+    scene.add(transformControls.getHelper());
+
+    const _newOrigin = new THREE.Vector3();
+    const dragWrapperStart = new THREE.Vector3();
+
+    transformControls.addEventListener('mouseDown', () => {
+      if (!adjustedWrapper) return;
+      dragWrapperStart.copy(adjustedWrapper.position);
+    });
+
+    transformControls.addEventListener('objectChange', () => {
+      if (!adjustedWrapper) return;
+
+      // 用 Gizmo 相对拖拽起点的累计位移，1:1 平移模型（拖拽过程中不重置 Gizmo，避免位移叠加失控）
+      adjustedWrapper.position.copy(dragWrapperStart).add(originHandle.position);
+
+      _newOrigin.copy(adjustedWrapper.position).negate();
+      adjustedWrapper.userData.originPoint.copy(_newOrigin);
+      updateCoordInputs(_newOrigin);
+      updateStats();
+    });
+
+    transformControls.addEventListener('dragging-changed', (event) => {
+      if (pickMode) return;
+      controls.enabled = !event.value;
+      if (event.value || !adjustedWrapper) return;
+
+      _newOrigin.copy(adjustedWrapper.position).negate();
+      if (_newOrigin.distanceToSquared(currentOrigin) > 1e-12) {
+        currentOrigin.copy(_newOrigin);
+        currentPreset = 'custom';
+        presetBtns.forEach(btn => btn.classList.remove('active'));
+      }
+      originHandle.position.set(0, 0, 0);
+      originHandle.updateMatrixWorld(true);
+    });
+
+    const bboxHelper = new THREE.Box3Helper(new THREE.Box3(), 0x75d4ff);
+    bboxHelper.visible = false;
+    scene.add(bboxHelper);
+
+    const manager = new THREE.LoadingManager();
+    const gltfLoader = new GLTFLoader(manager);
+    const fbxLoader = new FBXLoader(manager);
+    const objLoader = new OBJLoader(manager);
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('../line_model/vendor/three/examples/jsm/libs/draco/');
+    gltfLoader.setDRACOLoader(dracoLoader);
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    let sourceRoot = null;
+    let originalDisplay = null;
+    let adjustedWrapper = null;
+    let activeRoot = null;
+    let showingAdjusted = true;
+    let processing = false;
+    let sourceBaseName = 'model';
+    let sourceAnimations = [];
+    let currentOrigin = new THREE.Vector3();
+    let currentPreset = '';
+    let pickMode = false;
+
+    const _box = new THREE.Box3();
+    const _center = new THREE.Vector3();
+    const _size = new THREE.Vector3();
+
+    function updateCoordInputs(originPoint) {
+      customX.value = formatNum(originPoint.x);
+      customY.value = formatNum(originPoint.y);
+      customZ.value = formatNum(originPoint.z);
+    }
+
+    function syncTransformControls() {
+      const enableDrag = Boolean(
+        showingAdjusted && adjustedWrapper && dragModeCheck.checked && !pickMode,
+      );
+
+      if (enableDrag) {
+        originHandle.position.set(0, 0, 0);
+        originHandle.updateMatrixWorld(true);
+        transformControls.attach(originHandle);
+      } else {
+        transformControls.detach();
+      }
+    }
+
+    function showToast(message, isError = false) {
+      toast.textContent = message;
+      toast.classList.toggle('error', isError);
+      toast.classList.add('show');
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => toast.classList.remove('show'), 2800);
+    }
+
+    function formatNum(n) {
+      if (!Number.isFinite(n)) return '—';
+      const abs = Math.abs(n);
+      if (abs >= 1000 || (abs > 0 && abs < 0.001)) return n.toExponential(3);
+      return n.toFixed(4);
+    }
+
+    function getModelBox(root) {
+      _box.setFromObject(root);
+      return _box.clone();
+    }
+
+    function getPresetOrigin(preset, box) {
+      box.getCenter(_center);
+      switch (preset) {
+        case 'center':
+          return _center.clone();
+        case 'bottom':
+          return new THREE.Vector3(_center.x, box.min.y, _center.z);
+        case 'top':
+          return new THREE.Vector3(_center.x, box.max.y, _center.z);
+        case 'min':
+          return box.min.clone();
+        default:
+          return _center.clone();
+      }
+    }
+
+    function getPresetLabel(preset) {
+      const labels = {
+        center: '几何中心',
+        bottom: '底部中心',
+        top: '顶部中心',
+        min: '最小角点',
+        custom: '自定义',
+      };
+      return labels[preset] || preset;
+    }
+
+    function disposeObject(object) {
+      object.traverse(child => {
+        if (child.isMesh) {
+          child.geometry?.dispose();
+          const materials = Array.isArray(child.material) ? child.material : [child.material];
+          for (const material of materials) {
+            material?.map?.dispose?.();
+            material?.dispose?.();
+          }
+        }
+        if (child.isLineSegments && child.geometry) {
+          child.geometry.dispose();
+          child.material?.dispose?.();
+        }
+      });
+    }
+
+    function cloneModel(root) {
+      return root.clone(true);
+    }
+
+    function buildAdjustedModel(originPoint) {
+      if (!sourceRoot) return null;
+
+      const wrapper = new THREE.Group();
+      wrapper.name = 'OriginAdjustedRoot';
+      const model = cloneModel(sourceRoot);
+      model.name = sourceRoot.name || 'Model';
+      wrapper.add(model);
+      wrapper.position.copy(originPoint).negate();
+      wrapper.userData.originPoint = originPoint.clone();
+      wrapper.userData.baked = false;
+      return wrapper;
+    }
+
+    function bakeOriginIntoGeometry(wrapper) {
+      if (!wrapper || wrapper.userData.baked) return;
+
+      wrapper.updateMatrixWorld(true);
+      const originPoint = wrapper.userData.originPoint || new THREE.Vector3();
+      const offsetMatrix = new THREE.Matrix4().makeTranslation(-originPoint.x, -originPoint.y, -originPoint.z);
+
+      wrapper.traverse(node => {
+        if (!node.isMesh || !node.geometry) return;
+
+        node.updateMatrixWorld(true);
+        const worldMatrix = node.matrixWorld.clone();
+        const bakedMatrix = new THREE.Matrix4().multiplyMatrices(offsetMatrix, worldMatrix);
+
+        node.geometry = node.geometry.clone();
+        node.geometry.applyMatrix4(bakedMatrix);
+        node.geometry.computeBoundingBox();
+        node.geometry.computeBoundingSphere();
+
+        if (node.isSkinnedMesh && node.skeleton) {
+          node.bind(node.skeleton, node.bindMatrix);
+        }
+
+        node.position.set(0, 0, 0);
+        node.quaternion.identity();
+        node.scale.set(1, 1, 1);
+        node.updateMatrix();
+      });
+
+      wrapper.position.set(0, 0, 0);
+      wrapper.userData.baked = true;
+      wrapper.updateMatrixWorld(true);
+    }
+
+    function applyOrigin(originPoint, preset = 'custom') {
+      if (!sourceRoot) return;
+
+      if (adjustedWrapper) {
+        scene.remove(adjustedWrapper);
+        disposeObject(adjustedWrapper);
+      }
+
+      currentOrigin.copy(originPoint);
+      currentPreset = preset;
+      adjustedWrapper = buildAdjustedModel(originPoint);
+
+      updateCoordInputs(originPoint);
+      originHandle.position.set(0, 0, 0);
+      originHandle.updateMatrixWorld(true);
+
+      presetBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.preset === preset);
+      });
+
+      if (showingAdjusted) {
+        showCurrentView();
+      } else {
+        syncTransformControls();
+      }
+
+      updateStats();
+      updateButtons();
+      showToast(`原点已设为 ${getPresetLabel(preset)} (${formatNum(originPoint.x)}, ${formatNum(originPoint.y)}, ${formatNum(originPoint.z)})`);
+    }
+
+    function updateStats() {
+      if (!sourceRoot) {
+        statsText.textContent = '等待上传模型…';
+        return;
+      }
+
+      const box = getModelBox(sourceRoot);
+      box.getCenter(_center);
+      box.getSize(_size);
+
+      const meshCount = { meshes: 0, skinned: 0 };
+      sourceRoot.traverse(o => {
+        if (o.isMesh) {
+          meshCount.meshes += 1;
+          if (o.isSkinnedMesh) meshCount.skinned += 1;
+        }
+      });
+
+      const lines = [
+        `<span class="ok">尺寸</span> ${formatNum(_size.x)} × ${formatNum(_size.y)} × ${formatNum(_size.z)}`,
+        `<span class="ok">原始中心</span> (${formatNum(_center.x)}, ${formatNum(_center.y)}, ${formatNum(_center.z)})`,
+        `<span class="ok">网格</span> ${meshCount.meshes} 个${meshCount.skinned ? `（含 ${meshCount.skinned} 个蒙皮）` : ''}`,
+      ];
+
+      if (adjustedWrapper) {
+        lines.push(`<span class="ok">当前原点</span> ${getPresetLabel(currentPreset)} → (0, 0, 0)`);
+        lines.push(`<span class="ok">偏移</span> (${formatNum(currentOrigin.x)}, ${formatNum(currentOrigin.y)}, ${formatNum(currentOrigin.z)})`);
+      }
+
+      statsText.innerHTML = lines.join('<br />');
+    }
+
+    function fitCameraToObject(object) {
+      if (!object) return;
+      const box = getModelBox(object);
+      if (box.isEmpty()) return;
+
+      box.getCenter(_center);
+      box.getSize(_size);
+      const maxDim = Math.max(_size.x, _size.y, _size.z, 0.01);
+      const distance = maxDim * 2.2;
+
+      camera.position.set(_center.x + distance * 0.65, _center.y + distance * 0.45, _center.z + distance * 0.65);
+      controls.target.copy(_center);
+      controls.update();
+
+      const helperSize = Math.max(maxDim * 0.08, 0.15);
+      axes.scale.setScalar(helperSize / 1.5);
+      originMarker.scale.setScalar(Math.max(maxDim * 0.012, 0.04));
+      transformControls.setSize(THREE.MathUtils.clamp(0.55 + maxDim * 0.04, 0.55, 1.1));
+    }
+
+    function updateBBoxHelper(root) {
+      if (!root) {
+        bboxHelper.visible = false;
+        return;
+      }
+      bboxHelper.box.copy(getModelBox(root));
+      bboxHelper.visible = true;
+    }
+
+    function showCurrentView() {
+      if (activeRoot) scene.remove(activeRoot);
+
+      if (showingAdjusted && adjustedWrapper) {
+        activeRoot = adjustedWrapper;
+        viewLabel.textContent = dragModeCheck.checked && !pickMode
+          ? '已调整预览 · 绿轴 = 原点 · 可拖拽 Gizmo'
+          : '已调整预览 · 绿轴 = 原点';
+      } else if (originalDisplay) {
+        activeRoot = originalDisplay;
+        viewLabel.textContent = '原始预览';
+      } else {
+        activeRoot = null;
+      }
+
+      if (activeRoot) {
+        scene.add(activeRoot);
+        emptyState.style.display = 'none';
+        fitCameraToObject(activeRoot);
+        updateBBoxHelper(activeRoot);
+      } else {
+        emptyState.style.display = '';
+        bboxHelper.visible = false;
+      }
+
+      syncTransformControls();
+
+      viewOriginalBtn.classList.toggle('active', !showingAdjusted);
+      viewAdjustedBtn.classList.toggle('active', showingAdjusted);
+    }
+
+    function updateButtons() {
+      const ready = Boolean(sourceRoot);
+      viewOriginalBtn.disabled = !ready;
+      viewAdjustedBtn.disabled = !ready || !adjustedWrapper;
+      exportBtn.disabled = !ready || !adjustedWrapper;
+      presetBtns.forEach(btn => { btn.disabled = !ready; });
+      customX.disabled = !ready;
+      customY.disabled = !ready;
+      customZ.disabled = !ready;
+      applyCustomBtn.disabled = !ready;
+      dragModeCheck.disabled = !ready;
+      pickModeCheck.disabled = !ready;
+    }
+
+    function setPickMode(enabled) {
+      pickMode = enabled;
+      controls.enabled = !enabled;
+      renderer.domElement.style.cursor = enabled ? 'crosshair' : '';
+      syncTransformControls();
+      if (enabled) {
+        showToast('点击模型表面以设置原点');
+      } else if (showingAdjusted && adjustedWrapper) {
+        viewLabel.textContent = dragModeCheck.checked
+          ? '已调整预览 · 绿轴 = 原点 · 可拖拽 Gizmo'
+          : '已调整预览 · 绿轴 = 原点';
+      }
+    }
+
+    function setDragMode(enabled) {
+      if (enabled && pickMode) {
+        pickModeCheck.checked = false;
+        pickMode = false;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = '';
+      }
+      syncTransformControls();
+      if (showingAdjusted && adjustedWrapper) {
+        viewLabel.textContent = enabled && !pickMode
+          ? '已调整预览 · 绿轴 = 原点 · 可拖拽 Gizmo'
+          : '已调整预览 · 绿轴 = 原点';
+      }
+    }
+
+    async function loadFile(file) {
+      if (processing) return;
+      processing = true;
+      fileInput.value = '';
+
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      sourceBaseName = file.name.replace(/\.[^.]+$/, '') || 'model';
+      fileName.textContent = `${file.name} — 加载中…`;
+
+      try {
+        const url = URL.createObjectURL(file);
+        let loaded;
+
+        if (ext === 'glb' || ext === 'gltf') {
+          loaded = await gltfLoader.loadAsync(url);
+        } else if (ext === 'fbx') {
+          const fbx = await fbxLoader.loadAsync(url);
+          loaded = { scene: fbx, animations: fbx.animations || [] };
+        } else if (ext === 'obj') {
+          const obj = await objLoader.loadAsync(url);
+          loaded = { scene: obj, animations: [] };
+        } else {
+          throw new Error('不支持的格式，请上传 GLB / GLTF / FBX / OBJ');
+        }
+
+        URL.revokeObjectURL(url);
+
+        if (sourceRoot) disposeObject(sourceRoot);
+        if (originalDisplay) {
+          scene.remove(originalDisplay);
+          disposeObject(originalDisplay);
+        }
+        if (adjustedWrapper) {
+          scene.remove(adjustedWrapper);
+          disposeObject(adjustedWrapper);
+        }
+
+        sourceRoot = loaded.scene;
+        sourceAnimations = loaded.animations || loaded.scene?.animations || [];
+        originalDisplay = cloneModel(sourceRoot);
+        adjustedWrapper = null;
+        currentPreset = '';
+        currentOrigin.set(0, 0, 0);
+
+        const box = getModelBox(sourceRoot);
+        const bottomOrigin = getPresetOrigin('bottom', box);
+        applyOrigin(bottomOrigin, 'bottom');
+
+        showingAdjusted = true;
+        showCurrentView();
+        updateStats();
+        updateButtons();
+
+        fileName.textContent = `${file.name} — 默认已设为底部中心原点`;
+        showToast('已加载，默认应用「底部中心」原点');
+      } catch (error) {
+        console.error(error);
+        fileName.textContent = file.name;
+        showToast(error.message || '加载失败', true);
+      } finally {
+        processing = false;
+      }
+    }
+
+    function downloadBlob(blob, name) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    async function exportModel() {
+      if (!adjustedWrapper) return;
+
+      exportBtn.disabled = true;
+      showToast('正在导出…');
+
+      try {
+        const exportRoot = adjustedWrapper.clone(true);
+        if (bakeCheck.checked) {
+          bakeOriginIntoGeometry(exportRoot);
+        }
+
+        exportRoot.animations = sourceAnimations.slice();
+        const exporter = new GLTFExporter();
+        const result = await exporter.parseAsync(exportRoot, {
+          binary: true,
+          embedImages: true,
+          onlyVisible: true,
+          truncateDrawRange: true,
+        });
+
+        downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), `${sourceBaseName}-origin.glb`);
+        showToast('GLB 已导出');
+      } catch (error) {
+        console.error(error);
+        showToast(error.message || '导出失败', true);
+      } finally {
+        exportBtn.disabled = false;
+      }
+    }
+
+    function onPointerDown(event) {
+      if (!pickMode || !adjustedWrapper || !showingAdjusted) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObject(adjustedWrapper, true);
+      if (!hits.length) {
+        showToast('未命中模型表面', true);
+        return;
+      }
+
+      const originInSource = hits[0].point.clone().sub(adjustedWrapper.position);
+      applyOrigin(originInSource, 'custom');
+      pickModeCheck.checked = false;
+      setPickMode(false);
+    }
+
+    presetBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!sourceRoot) return;
+        const box = getModelBox(sourceRoot);
+        const origin = getPresetOrigin(btn.dataset.preset, box);
+        applyOrigin(origin, btn.dataset.preset);
+      });
+    });
+
+    applyCustomBtn.addEventListener('click', () => {
+      const x = parseFloat(customX.value);
+      const y = parseFloat(customY.value);
+      const z = parseFloat(customZ.value);
+      if (![x, y, z].every(Number.isFinite)) {
+        showToast('请输入有效的 X / Y / Z 坐标', true);
+        return;
+      }
+      applyOrigin(new THREE.Vector3(x, y, z), 'custom');
+    });
+
+    pickModeCheck.addEventListener('change', () => {
+      setPickMode(pickModeCheck.checked);
+    });
+
+    dragModeCheck.addEventListener('change', () => {
+      setDragMode(dragModeCheck.checked);
+    });
+
+    viewOriginalBtn.addEventListener('click', () => {
+      showingAdjusted = false;
+      showCurrentView();
+    });
+
+    viewAdjustedBtn.addEventListener('click', () => {
+      if (!adjustedWrapper) return;
+      showingAdjusted = true;
+      showCurrentView();
+    });
+
+    exportBtn.addEventListener('click', exportModel);
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      if (file) loadFile(file);
+    });
+
+    viewport.addEventListener('dragover', e => {
+      e.preventDefault();
+    });
+
+    viewport.addEventListener('drop', e => {
+      e.preventDefault();
+      const file = e.dataTransfer.files?.[0];
+      if (file) loadFile(file);
+    });
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+
+    function resize() {
+      const w = viewport.clientWidth;
+      const h = viewport.clientHeight;
+      if (!w || !h) return;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+
+</html>
