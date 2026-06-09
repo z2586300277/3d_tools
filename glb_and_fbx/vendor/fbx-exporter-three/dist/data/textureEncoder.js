@@ -62,16 +62,29 @@ function concat(buffers) {
     return out;
 }
 /**
+ * Flip RGBA rows vertically (glTF top-down → FBX-embed convention).
+ */
+function flipRGBA8Rows(rgba, width, height) {
+    const stride = width * 4;
+    const out = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y++) {
+        out.set(rgba.subarray(y * stride, (y + 1) * stride), (height - 1 - y) * stride);
+    }
+    return out;
+}
+/**
  * Encode an RGBA8 pixel buffer to a PNG bytes blob.
  *
  * Input: `rgba` is a Uint8Array of length `width × height × 4` with
  * row-major layout (row 0 at the top — same convention as the canvas
  * 2D context and three.js `DataTexture.image.data` when `flipY === false`).
  */
-export function encodeRGBA8PNG(rgba, width, height) {
+export function encodeRGBA8PNG(rgba, width, height, flipRows = false) {
     if (rgba.length !== width * height * 4) {
         throw new Error(`PNG: expected ${width * height * 4} RGBA bytes, got ${rgba.length}`);
     }
+    if (flipRows)
+        rgba = flipRGBA8Rows(rgba, width, height);
     const stride = width * 4;
     const raw = new Uint8Array(height * (1 + stride));
     for (let y = 0; y < height; y++) {
@@ -95,19 +108,33 @@ export function encodeRGBA8PNG(rgba, width, height) {
         writeChunk('IEND', new Uint8Array(0)),
     ]);
 }
+function drawTextureToContext(ctx, src, w, h, texture, forFbxEmbed) {
+    ctx.save();
+    // glTF (flipY=false) → FBX embed needs a vertical flip so DCC + FBXLoader (flipY=true) match.
+    if (forFbxEmbed && texture.flipY === false) {
+        ctx.translate(0, h);
+        ctx.scale(1, -1);
+    }
+    ctx.drawImage(src, 0, 0, w, h);
+    ctx.restore();
+}
 /**
  * Encode any three.js Texture to PNG bytes.
  *
+ * @param {object} [options]
+ * @param {boolean} [options.forFbxEmbed=false] Apply glTF→FBX vertical convention when embedding.
  * @returns {Promise<{ bytes: Uint8Array, extension: string }>}
  */
-export async function encodeTexture(texture) {
+export async function encodeTexture(texture, options = {}) {
+    const forFbxEmbed = options.forFbxEmbed === true;
     if (texture.isDataTexture || (texture.image && texture.image.data instanceof Uint8Array)) {
         const { data, width, height } = texture.image;
         if (data.length !== width * height * 4) {
             throw new Error(`DataTexture must be RGBAFormat / UnsignedByteType for PNG embedding ` +
                 `(got data ${data.length} bytes for ${width}×${height}; expected ${width * height * 4})`);
         }
-        return { bytes: encodeRGBA8PNG(data, width, height), extension: 'png' };
+        const flipRows = forFbxEmbed && texture.flipY === false;
+        return { bytes: encodeRGBA8PNG(data, width, height, flipRows), extension: 'png' };
     }
     const src = texture.image;
     if (!src)
@@ -119,7 +146,7 @@ export async function encodeTexture(texture) {
             throw new Error(`Texture image has zero size (${w}×${h})`);
         const canvas = new OffscreenCanvas(w, h);
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(src, 0, 0);
+        drawTextureToContext(ctx, src, w, h, texture, forFbxEmbed);
         const blob = await canvas.convertToBlob({ type: 'image/png' });
         const bytes = new Uint8Array(await blob.arrayBuffer());
         return { bytes, extension: 'png' };
@@ -133,7 +160,7 @@ export async function encodeTexture(texture) {
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(src, 0, 0);
+        drawTextureToContext(ctx, src, w, h, texture, forFbxEmbed);
         return await new Promise((resolve, reject) => {
             canvas.toBlob(async (blob) => {
                 if (!blob)

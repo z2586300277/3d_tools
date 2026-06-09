@@ -444,6 +444,7 @@
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
     import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
     import { FBXExporter } from '@comfyorg/fbx-exporter-three';
+    import * as WebGLTextureUtils from 'three/addons/utils/WebGLTextureUtils.js';
 
     const viewport = document.getElementById('viewport');
     const fileInput = document.getElementById('fileInput');
@@ -507,6 +508,7 @@
       'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap',
       'bumpMap', 'displacementMap', 'alphaMap', 'lightMap',
     ];
+    const ALL_TEXTURE_SLOTS = [...COLOR_MAP_SLOTS, ...LINEAR_MAP_SLOTS];
 
     function showToast(message, isError = false) {
       toast.textContent = message;
@@ -539,9 +541,82 @@
       if (!texture) return;
       const tex = texture.clone ? texture.clone() : texture;
       tex.colorSpace = isColorMap ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
-      tex.flipY = false;
+      // 保留加载器设置的 flipY（glTF=false，FBX 图像=true），避免预览与导出方向错乱
       tex.needsUpdate = true;
       dst[slot] = tex;
+    }
+
+    function normalizeMaterialTextures(material) {
+      for (const slot of COLOR_MAP_SLOTS) {
+        const tex = material[slot];
+        if (!tex) continue;
+        tex.colorSpace = THREE.SRGBColorSpace;
+      }
+      for (const slot of LINEAR_MAP_SLOTS) {
+        const tex = material[slot];
+        if (!tex) continue;
+        tex.colorSpace = THREE.LinearSRGBColorSpace;
+      }
+    }
+
+    function textureImageReady(texture) {
+      if (!texture?.isTexture || !texture.image) return false;
+      const img = texture.image;
+      if (texture.isDataTexture || img.data instanceof Uint8Array) {
+        return img.width > 0 && img.height > 0 && img.data.length > 0;
+      }
+      if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) {
+        return img.width > 0 && img.height > 0;
+      }
+      if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) {
+        return img.complete && img.naturalWidth > 0;
+      }
+      if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+        return img.width > 0 && img.height > 0;
+      }
+      return (img.width > 0 && img.height > 0);
+    }
+
+    async function ensureTexturesReady(root) {
+      const waits = [];
+      root.traverse(obj => {
+        if (!obj.isMesh) return;
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const material of materials) {
+          if (!material) continue;
+          for (const slot of ALL_TEXTURE_SLOTS) {
+            const tex = material[slot];
+            if (!tex?.isTexture || textureImageReady(tex)) continue;
+            const img = tex.image;
+            if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement) {
+              waits.push(new Promise((resolve, reject) => {
+                img.addEventListener('load', resolve, { once: true });
+                img.addEventListener('error', () => {
+                  reject(new Error(`贴图加载失败：${tex.name || slot}`));
+                }, { once: true });
+              }));
+            }
+          }
+        }
+      });
+      if (waits.length) await Promise.all(waits);
+    }
+
+    function countMissingTextures(root) {
+      let missing = 0;
+      root.traverse(obj => {
+        if (!obj.isMesh) return;
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const material of materials) {
+          if (!material) continue;
+          for (const slot of ALL_TEXTURE_SLOTS) {
+            if (material[slot]?.isTexture && !textureImageReady(material[slot])) {
+              missing += 1;
+            }
+          }
+        }
+      });
+      return missing;
     }
 
     function convertToStandardMaterial(source) {
@@ -556,19 +631,9 @@
       if (source.isMeshStandardMaterial || source.isMeshPhysicalMaterial) {
         const mat = source.clone();
         mat.name = source.name;
-        for (const slot of COLOR_MAP_SLOTS) {
-          if (mat[slot]) {
-            mat[slot].colorSpace = THREE.SRGBColorSpace;
-            mat[slot].flipY = false;
-            report.maps.push(slot);
-          }
-        }
-        for (const slot of LINEAR_MAP_SLOTS) {
-          if (mat[slot]) {
-            mat[slot].colorSpace = THREE.LinearSRGBColorSpace;
-            mat[slot].flipY = false;
-            report.maps.push(slot);
-          }
+        normalizeMaterialTextures(mat);
+        for (const slot of ALL_TEXTURE_SLOTS) {
+          if (mat[slot]) report.maps.push(slot);
         }
         if (source.isMeshPhysicalMaterial) {
           report.warnings.push('Physical 扩展（clearcoat/transmission 等）导出时可能丢失');
@@ -625,18 +690,22 @@
         assignTexture(mat, 'lightMap', source.lightMap, false);
         assignTexture(mat, 'displacementMap', source.displacementMap, false);
 
+        if (source.isMeshPhongMaterial && source.specularMap) {
+          assignTexture(mat, 'metalnessMap', source.specularMap, false);
+        }
+
         if (source.normalScale) mat.normalScale.copy(source.normalScale);
         if (source.bumpScale !== undefined) mat.bumpScale = source.bumpScale;
         if (source.displacementScale !== undefined) mat.displacementScale = source.displacementScale;
         if (source.displacementBias !== undefined) mat.displacementBias = source.displacementBias;
         if (source.aoMapIntensity !== undefined) mat.aoMapIntensity = source.aoMapIntensity;
 
-        for (const slot of ['map', 'emissiveMap', 'normalMap', 'bumpMap', 'alphaMap', 'aoMap', 'lightMap', 'displacementMap']) {
+        for (const slot of ['map', 'emissiveMap', 'normalMap', 'bumpMap', 'alphaMap', 'aoMap', 'lightMap', 'displacementMap', 'metalnessMap']) {
           if (mat[slot]) report.maps.push(slot);
         }
 
         if (source.isMeshPhongMaterial && source.specularMap) {
-          report.warnings.push('specularMap 无法 1:1 映射到 glTF PBR，已用 specular 估算 metalness');
+          report.warnings.push('specularMap 已近似映射到 metalnessMap（PBR 金属度贴图）');
         }
         if (source.isMeshPhongMaterial) {
           report.warnings.push(`Phong shininess(${source.shininess}) → roughness(${mat.roughness.toFixed(2)}) 为近似转换`);
@@ -855,6 +924,11 @@
         convertedRoot = built.root;
         lastReport = built.report;
 
+        const missingOnLoad = ext === 'gltf' ? countMissingTextures(originalRoot) : 0;
+        if (missingOnLoad > 0) {
+          lastReport.warnings.push(`${missingOnLoad} 张贴图未加载（.gltf 需与外部贴图文件一并提供）`);
+        }
+
         showingConverted = true;
         showCurrentView();
         renderStats(lastReport);
@@ -862,7 +936,11 @@
 
         const target = getTargetFormat().toUpperCase();
         fileName.textContent = `${file.name} → 可导出 ${target}`;
-        showToast(`已加载，可导出为 ${target}`);
+        if (missingOnLoad > 0) {
+          showToast(`${missingOnLoad} 张贴图未加载，请改用 GLB 或一并上传贴图`, true);
+        } else {
+          showToast(`已加载，可导出为 ${target}`);
+        }
       } catch (error) {
         console.error(error);
         fileName.textContent = file.name;
@@ -888,9 +966,20 @@
       showToast('正在导出…');
 
       try {
+        await ensureTexturesReady(convertedRoot);
+        const missing = countMissingTextures(convertedRoot);
+        if (missing > 0) {
+          throw new Error(`${missing} 张贴图尚未就绪或缺失，无法导出`);
+        }
+
         if (target === 'glb') {
+          const exportRoot = convertedRoot.clone(true);
+          cloneMaterials(exportRoot);
+          // 保留各贴图原有 flipY，由 GLTFExporter 按规范写入（glTF=false，FBX 来源=true）
+
           const exporter = new GLTFExporter();
-          const result = await exporter.parseAsync(convertedRoot, {
+          exporter.setTextureUtils(WebGLTextureUtils);
+          const result = await exporter.parseAsync(exportRoot, {
             binary: true,
             embedImages: true,
             onlyVisible: true,

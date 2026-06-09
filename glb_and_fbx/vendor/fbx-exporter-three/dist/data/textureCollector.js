@@ -23,6 +23,8 @@ export const TEXTURE_SLOTS = {
     bumpMap: 'Bump',
     alphaMap: 'TransparentColor',
     specularMap: 'SpecularColor',
+    roughnessMap: 'Maya|TEX_roughness_map',
+    metalnessMap: 'Maya|TEX_metallic_map',
     aoMap: 'Maya|TEX_ao_map',
     displacementMap: 'DisplacementColor',
     envMap: 'ReflectionColor',
@@ -74,12 +76,13 @@ export function collectTextures({ materials, uids, templates, connections }) {
  * Asynchronously encode every texture in the plan. Run before passing the
  * plan to writeFBX so the Video Content bytes are populated.
  */
-export async function encodeTextures(plan) {
+export async function encodeTextures(plan, options = {}) {
     if (!plan || !plan.textures)
         return;
+    const encodeOptions = { forFbxEmbed: options.forFbxEmbed !== false };
     await Promise.all([...plan.textures.values()].map(async (entry) => {
         try {
-            const result = await encodeTexture(entry.texture);
+            const result = await encodeTexture(entry.texture, encodeOptions);
             entry.imageBytes = result.bytes;
             entry.extension = result.extension;
             if (entry.fileName && !entry.fileName.endsWith(`.${entry.extension}`)) {

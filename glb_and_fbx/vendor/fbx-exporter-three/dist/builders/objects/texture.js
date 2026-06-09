@@ -18,6 +18,15 @@ function fbxWrapModeFor(threeWrap) {
         return 0;
     return 1;
 }
+/** Map three.js Texture.channel → FBX UV layer name (matches geometry.js LayerElementUV names). */
+function uvSetNameForChannel(channel) {
+    switch (channel ?? 0) {
+        case 0: return 'UVMap';
+        case 1: return 'uv2';
+        case 2: return 'uv3';
+        default: return 'UVMap';
+    }
+}
 /**
  * @param {object} ctx
  * @param {FBXElem} ctx.parent
@@ -44,6 +53,7 @@ export function writeTexture({ parent, textureEntry, templates }) {
     templateSet(tmpl, props, 'p_enum', 'AlphaSource', hasAlpha ? 2 : 0);
     templateSet(tmpl, props, 'p_bool', 'PremultiplyAlpha', false);
     templateSet(tmpl, props, 'p_enum', 'CurrentMappingType', 0);
+    templateSet(tmpl, props, 'p_string', 'UVSet', uvSetNameForChannel(tex.channel));
     templateSet(tmpl, props, 'p_enum', 'WrapModeU', fbxWrapModeFor(tex.wrapS));
     templateSet(tmpl, props, 'p_enum', 'WrapModeV', fbxWrapModeFor(tex.wrapT));
     const off = tex.offset || { x: 0, y: 0 };

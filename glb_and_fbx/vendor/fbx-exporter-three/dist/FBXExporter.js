@@ -79,7 +79,7 @@ function encodeTexturesSyncOnly(sceneData) {
         if (tex.isDataTexture || (tex.image && tex.image.data instanceof Uint8Array)) {
             try {
                 const { data, width, height } = tex.image;
-                entry.imageBytes = encodeRGBA8PNG(data, width, height);
+                entry.imageBytes = encodeRGBA8PNG(data, width, height, tex.flipY === false);
                 entry.extension = 'png';
             }
             catch (err) {
