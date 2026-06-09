@@ -1,0 +1,982 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GLB ↔ FBX 材质友好转换</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #121512;
+      --paper: #f7f7f0;
+      --panel: #171b16;
+      --panel-2: #20271e;
+      --soft-line: rgba(255, 255, 255, 0.14);
+      --text: #f4f7ef;
+      --muted: #a9b3a1;
+      --acid: #dfff4f;
+      --cyan: #75d4ff;
+      --warn: #ffb347;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: var(--panel);
+      color: var(--text);
+      font-family: "Bahnschrift", "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+
+    body {
+      display: grid;
+      grid-template-rows: 60px 1fr;
+    }
+
+    .topbar {
+      display: grid;
+      grid-template-columns: minmax(240px, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--soft-line);
+      background:
+        linear-gradient(90deg, rgba(223, 255, 79, 0.08), transparent 36%),
+        var(--panel);
+    }
+
+    .title {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .title > div:last-child {
+      min-width: 0;
+    }
+
+    .badge {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(223, 255, 79, 0.55);
+      color: var(--acid);
+      font-weight: 800;
+      background: #111510;
+      font-size: 11px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.1;
+    }
+
+    .sub {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    #fileInput {
+      display: none;
+    }
+
+    button,
+    .upload {
+      height: 38px;
+      border: 1px solid var(--soft-line);
+      background: #121711;
+      color: var(--text);
+      padding: 0 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+    }
+
+    button:hover,
+    .upload:hover {
+      border-color: rgba(223, 255, 79, 0.58);
+      background: var(--panel-2);
+    }
+
+    button:disabled {
+      color: #697164;
+      cursor: not-allowed;
+      border-color: rgba(255, 255, 255, 0.08);
+      background: #111510;
+    }
+
+    button.active {
+      border-color: rgba(223, 255, 79, 0.72);
+      color: var(--acid);
+      background: #20271e;
+    }
+
+    .primary {
+      color: #111510;
+      background: var(--acid);
+      border-color: var(--acid);
+      font-weight: 700;
+    }
+
+    .primary:hover:not(:disabled) {
+      color: #111510;
+      background: #e7ff78;
+    }
+
+    .workspace {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+    }
+
+    .sidebar {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px 14px 24px;
+      border-right: 1px solid var(--soft-line);
+      background: var(--panel);
+    }
+
+    .sidebar h2 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--acid);
+    }
+
+    .hint {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 13px;
+    }
+
+    .field small {
+      display: block;
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    select {
+      width: 100%;
+      height: 36px;
+      border: 1px solid var(--soft-line);
+      background: #121711;
+      color: var(--text);
+      padding: 0 10px;
+      font: inherit;
+      font-size: 13px;
+    }
+
+    .field label.inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .field label.inline input {
+      accent-color: var(--acid);
+    }
+
+    .stats {
+      margin-top: 18px;
+      padding: 12px;
+      border: 1px solid var(--soft-line);
+      background: #121711;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .stats strong {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+
+    .stats .warn {
+      color: var(--warn);
+    }
+
+    .stats .ok {
+      color: var(--cyan);
+    }
+
+    .viewport {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      background:
+        linear-gradient(rgba(18, 21, 18, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(18, 21, 18, 0.035) 1px, transparent 1px),
+        var(--paper);
+      background-size: 32px 32px;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .label {
+      position: absolute;
+      left: 14px;
+      top: 14px;
+      z-index: 2;
+      padding: 7px 10px;
+      border: 1px solid rgba(18, 21, 18, 0.14);
+      background: rgba(255, 255, 255, 0.68);
+      color: var(--ink);
+      backdrop-filter: blur(8px);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .empty {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: rgba(18, 21, 18, 0.55);
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .empty strong {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 18px;
+      color: rgba(18, 21, 18, 0.82);
+    }
+
+    .empty span {
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .toast {
+      position: absolute;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%) translateY(12px);
+      z-index: 3;
+      padding: 10px 14px;
+      border: 1px solid rgba(18, 21, 18, 0.12);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--ink);
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast.error {
+      border-color: rgba(255, 90, 90, 0.35);
+      background: rgba(255, 240, 240, 0.96);
+    }
+
+    @media (max-width: 900px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+
+      .sidebar {
+        max-height: 42vh;
+        border-right: none;
+        border-bottom: 1px solid var(--soft-line);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="title">
+      <div class="badge">⇄</div>
+      <div>
+        <h1>GLB ↔ FBX 材质友好转换</h1>
+        <div class="sub" id="fileName">上传 GLB / GLTF / FBX，自动归一化材质后导出</div>
+      </div>
+    </div>
+    <div class="actions">
+      <label class="upload" for="fileInput">上传模型</label>
+      <input id="fileInput" type="file" accept=".glb,.gltf,.fbx" />
+      <button id="viewOriginalBtn" disabled>原始预览</button>
+      <button id="viewConvertedBtn" class="active" disabled>转换预览</button>
+      <button id="exportBtn" class="primary" disabled>导出</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <h2>转换说明</h2>
+      <p class="hint">
+        GLB 使用 PBR（金属度/粗糙度），FBX 多为 Phong/Lambert。本工具在转换前将材质统一为
+        MeshStandardMaterial，修正贴图色彩空间与 flipY，并尽量保留漫反射、法线、AO、自发光、透明度等属性。
+      </p>
+
+      <div class="field">
+        <label for="targetSelect">导出目标</label>
+        <select id="targetSelect">
+          <option value="auto">自动（与输入格式相反）</option>
+          <option value="glb">GLB / GLTF</option>
+          <option value="fbx">FBX</option>
+        </select>
+        <small>上传后自动检测；也可手动指定导出格式。</small>
+      </div>
+
+      <div class="field">
+        <label for="fbxPresetSelect">FBX 目标软件预设</label>
+        <select id="fbxPresetSelect">
+          <option value="threejs" selected>Three.js / 通用（Y-up，米）</option>
+          <option value="blender">Blender / Maya（Y-up，厘米）</option>
+          <option value="unity">Unity（Y-up，米）</option>
+          <option value="unreal">Unreal（Z-up）</option>
+        </select>
+        <small>仅导出 FBX 时生效。Blender/Maya 常用厘米单位（×100）。</small>
+      </div>
+
+      <div class="field">
+        <label class="inline">
+          <input id="embedTexturesCheck" type="checkbox" checked />
+          嵌入贴图到 FBX
+        </label>
+        <small>关闭后 FBX 仅引用贴图路径，适合后续在 DCC 中替换贴图。</small>
+      </div>
+
+      <div class="field">
+        <label class="inline">
+          <input id="includeAnimCheck" type="checkbox" checked />
+          保留动画
+        </label>
+      </div>
+
+      <div class="field">
+        <label class="inline">
+          <input id="fbxScaleFixCheck" type="checkbox" />
+          FBX 导入时自动缩放 ×0.01
+        </label>
+        <small>部分 FBX（如 3ds Max）单位为厘米，导入 Three.js 后模型偏大 100 倍时可勾选。</small>
+      </div>
+
+      <div class="stats" id="statsPanel">
+        <strong>材质报告</strong>
+        <div id="statsText">等待上传模型…</div>
+      </div>
+    </aside>
+
+    <section class="viewport" id="viewport">
+      <div class="label" id="viewLabel">转换预览</div>
+      <div class="empty" id="emptyState">
+        <div>
+          <strong>拖入或上传模型</strong>
+          <span>支持 GLB / GLTF / FBX<br />转换前会归一化材质与贴图</span>
+        </div>
+      </div>
+      <div class="toast" id="toast"></div>
+    </section>
+  </main>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../line_model/vendor/three/build/three.module.js",
+        "three/addons/": "../line_model/vendor/three/examples/jsm/",
+        "fflate": "./vendor/fflate/esm/browser.js",
+        "@comfyorg/fbx-exporter-three": "./vendor/fbx-exporter-three/dist/index.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+    import { FBXExporter } from '@comfyorg/fbx-exporter-three';
+
+    const viewport = document.getElementById('viewport');
+    const fileInput = document.getElementById('fileInput');
+    const fileName = document.getElementById('fileName');
+    const emptyState = document.getElementById('emptyState');
+    const viewOriginalBtn = document.getElementById('viewOriginalBtn');
+    const viewConvertedBtn = document.getElementById('viewConvertedBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const targetSelect = document.getElementById('targetSelect');
+    const fbxPresetSelect = document.getElementById('fbxPresetSelect');
+    const embedTexturesCheck = document.getElementById('embedTexturesCheck');
+    const includeAnimCheck = document.getElementById('includeAnimCheck');
+    const fbxScaleFixCheck = document.getElementById('fbxScaleFixCheck');
+    const statsText = document.getElementById('statsText');
+    const viewLabel = document.getElementById('viewLabel');
+    const toast = document.getElementById('toast');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf7f7f0);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.001, 100000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    viewport.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xc4cabd, 1.4));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(5, 8, 6);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.6);
+    fillLight.position.set(-4, 2, -3);
+    scene.add(fillLight);
+
+    const grid = new THREE.GridHelper(10, 10, 0xbfc7b8, 0xdfe3d8);
+    scene.add(grid);
+
+    const manager = new THREE.LoadingManager();
+    const gltfLoader = new GLTFLoader(manager);
+    const fbxLoader = new FBXLoader(manager);
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('../line_model/vendor/three/examples/jsm/libs/draco/');
+    gltfLoader.setDRACOLoader(dracoLoader);
+
+    let originalRoot = null;
+    let convertedRoot = null;
+    let activeRoot = null;
+    let showingConverted = true;
+    let processing = false;
+    let lastReport = null;
+    let sourceBaseName = 'model';
+    let sourceExt = '';
+    let sourceAnimations = [];
+
+    const COLOR_MAP_SLOTS = ['map', 'emissiveMap', 'specularMap'];
+    const LINEAR_MAP_SLOTS = [
+      'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap',
+      'bumpMap', 'displacementMap', 'alphaMap', 'lightMap',
+    ];
+
+    function showToast(message, isError = false) {
+      toast.textContent = message;
+      toast.classList.toggle('error', isError);
+      toast.classList.add('show');
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => toast.classList.remove('show'), 2800);
+    }
+
+    function getTargetFormat() {
+      if (targetSelect.value !== 'auto') return targetSelect.value;
+      if (sourceExt === 'fbx') return 'glb';
+      if (sourceExt === 'glb' || sourceExt === 'gltf') return 'fbx';
+      return 'glb';
+    }
+
+    function shininessToRoughness(shininess) {
+      const s = Math.max(Number(shininess) || 30, 1);
+      return THREE.MathUtils.clamp(Math.sqrt(2 / (s + 2)), 0.04, 1);
+    }
+
+    function specularToMetalness(specular, color) {
+      const intensity = (specular.r + specular.g + specular.b) / 3;
+      if (intensity > 0.55) return THREE.MathUtils.clamp(intensity * 0.5, 0, 1);
+      if (color && (color.r + color.g + color.b) / 3 < 0.08) return THREE.MathUtils.clamp(intensity + 0.2, 0, 1);
+      return THREE.MathUtils.clamp(intensity * 0.25, 0, 0.6);
+    }
+
+    function assignTexture(dst, slot, texture, isColorMap) {
+      if (!texture) return;
+      const tex = texture.clone ? texture.clone() : texture;
+      tex.colorSpace = isColorMap ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
+      tex.flipY = false;
+      tex.needsUpdate = true;
+      dst[slot] = tex;
+    }
+
+    function convertToStandardMaterial(source) {
+      const report = {
+        name: source.name || '(unnamed)',
+        from: source.type,
+        to: 'MeshStandardMaterial',
+        maps: [],
+        warnings: [],
+      };
+
+      if (source.isMeshStandardMaterial || source.isMeshPhysicalMaterial) {
+        const mat = source.clone();
+        mat.name = source.name;
+        for (const slot of COLOR_MAP_SLOTS) {
+          if (mat[slot]) {
+            mat[slot].colorSpace = THREE.SRGBColorSpace;
+            mat[slot].flipY = false;
+            report.maps.push(slot);
+          }
+        }
+        for (const slot of LINEAR_MAP_SLOTS) {
+          if (mat[slot]) {
+            mat[slot].colorSpace = THREE.LinearSRGBColorSpace;
+            mat[slot].flipY = false;
+            report.maps.push(slot);
+          }
+        }
+        if (source.isMeshPhysicalMaterial) {
+          report.warnings.push('Physical 扩展（clearcoat/transmission 等）导出时可能丢失');
+        }
+        return { material: mat, report };
+      }
+
+      if (source.isMeshBasicMaterial) {
+        const mat = new THREE.MeshStandardMaterial({
+          name: source.name,
+          color: source.color.clone(),
+          opacity: source.opacity,
+          transparent: source.transparent,
+          alphaTest: source.alphaTest,
+          side: source.side,
+          vertexColors: source.vertexColors,
+          roughness: 1,
+          metalness: 0,
+        });
+        assignTexture(mat, 'map', source.map, true);
+        assignTexture(mat, 'alphaMap', source.alphaMap, false);
+        assignTexture(mat, 'aoMap', source.aoMap, false);
+        assignTexture(mat, 'lightMap', source.lightMap, false);
+        if (source.map) report.maps.push('map');
+        report.warnings.push('Basic 材质已转为 Standard（无光照模型差异）');
+        return { material: mat, report };
+      }
+
+      if (source.isMeshLambertMaterial || source.isMeshPhongMaterial) {
+        const mat = new THREE.MeshStandardMaterial({
+          name: source.name,
+          color: source.color.clone(),
+          emissive: source.emissive ? source.emissive.clone() : new THREE.Color(0x000000),
+          emissiveIntensity: source.emissiveIntensity ?? 1,
+          opacity: source.opacity,
+          transparent: source.transparent,
+          alphaTest: source.alphaTest,
+          side: source.side,
+          vertexColors: source.vertexColors,
+          roughness: source.isMeshPhongMaterial
+            ? shininessToRoughness(source.shininess)
+            : 0.85,
+          metalness: source.isMeshPhongMaterial && source.specular
+            ? specularToMetalness(source.specular, source.color)
+            : 0,
+        });
+
+        assignTexture(mat, 'map', source.map, true);
+        assignTexture(mat, 'emissiveMap', source.emissiveMap, true);
+        assignTexture(mat, 'normalMap', source.normalMap, false);
+        assignTexture(mat, 'bumpMap', source.bumpMap, false);
+        assignTexture(mat, 'alphaMap', source.alphaMap, false);
+        assignTexture(mat, 'aoMap', source.aoMap, false);
+        assignTexture(mat, 'lightMap', source.lightMap, false);
+        assignTexture(mat, 'displacementMap', source.displacementMap, false);
+
+        if (source.normalScale) mat.normalScale.copy(source.normalScale);
+        if (source.bumpScale !== undefined) mat.bumpScale = source.bumpScale;
+        if (source.displacementScale !== undefined) mat.displacementScale = source.displacementScale;
+        if (source.displacementBias !== undefined) mat.displacementBias = source.displacementBias;
+        if (source.aoMapIntensity !== undefined) mat.aoMapIntensity = source.aoMapIntensity;
+
+        for (const slot of ['map', 'emissiveMap', 'normalMap', 'bumpMap', 'alphaMap', 'aoMap', 'lightMap', 'displacementMap']) {
+          if (mat[slot]) report.maps.push(slot);
+        }
+
+        if (source.isMeshPhongMaterial && source.specularMap) {
+          report.warnings.push('specularMap 无法 1:1 映射到 glTF PBR，已用 specular 估算 metalness');
+        }
+        if (source.isMeshPhongMaterial) {
+          report.warnings.push(`Phong shininess(${source.shininess}) → roughness(${mat.roughness.toFixed(2)}) 为近似转换`);
+        }
+        return { material: mat, report };
+      }
+
+      const fallback = new THREE.MeshStandardMaterial({
+        name: source.name || 'Fallback',
+        color: 0xcccccc,
+        roughness: 0.7,
+        metalness: 0,
+      });
+      report.warnings.push(`不支持的材质类型 ${source.type}，已替换为灰色 Standard`);
+      return { material: fallback, report };
+    }
+
+    function normalizeSceneMaterials(root, targetFormat) {
+      const summary = {
+        meshCount: 0,
+        materialCount: 0,
+        converted: 0,
+        details: [],
+        warnings: [],
+      };
+
+      root.traverse(obj => {
+        if (!obj.isMesh) return;
+        summary.meshCount += 1;
+
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const normalized = materials.map(source => {
+          if (!source) return new THREE.MeshStandardMaterial({ color: 0xcccccc });
+          summary.materialCount += 1;
+          const { material, report } = convertToStandardMaterial(source);
+          if (report.from !== report.to) summary.converted += 1;
+          summary.details.push(report);
+          summary.warnings.push(...report.warnings);
+          return material;
+        });
+
+        obj.material = Array.isArray(obj.material) ? normalized : normalized[0];
+      });
+
+      summary.targetFormat = targetFormat;
+      return summary;
+    }
+
+    function buildConvertedScene(sourceRoot, animations) {
+      const root = sourceRoot.clone(true);
+      cloneMaterials(root);
+
+      if (fbxScaleFixCheck.checked && sourceExt === 'fbx') {
+        root.scale.multiplyScalar(0.01);
+      }
+
+      const report = normalizeSceneMaterials(root, getTargetFormat());
+      root.animations = animations?.slice() || [];
+      return { root, report };
+    }
+
+    function cloneMaterials(object) {
+      object.traverse(child => {
+        if (!child.isMesh) return;
+        if (Array.isArray(child.material)) {
+          child.material = child.material.map(material => material?.clone?.() || material);
+        } else if (child.material) {
+          child.material = child.material.clone();
+        }
+      });
+    }
+
+    function renderStats(report) {
+      if (!report) {
+        statsText.textContent = '等待上传模型…';
+        return;
+      }
+
+      const uniqueWarnings = [...new Set(report.warnings)];
+      const lines = [
+        `<span class="ok">网格 ${report.meshCount} · 材质 ${report.materialCount} · 归一化 ${report.converted}</span>`,
+        `导出目标：<strong>${report.targetFormat.toUpperCase()}</strong>`,
+      ];
+
+      const typeCount = {};
+      for (const item of report.details) {
+        typeCount[item.from] = (typeCount[item.from] || 0) + 1;
+      }
+      const typeLine = Object.entries(typeCount).map(([k, v]) => `${k}×${v}`).join('，');
+      if (typeLine) lines.push(`原始材质：${typeLine}`);
+
+      if (uniqueWarnings.length) {
+        lines.push(`<span class="warn">注意 ${uniqueWarnings.length} 条：</span>`);
+        for (const w of uniqueWarnings.slice(0, 6)) {
+          lines.push(`· ${w}`);
+        }
+        if (uniqueWarnings.length > 6) {
+          lines.push(`· …另有 ${uniqueWarnings.length - 6} 条`);
+        }
+      } else {
+        lines.push('<span class="ok">未发现需要特别提示的材质问题</span>');
+      }
+
+      statsText.innerHTML = lines.join('<br />');
+    }
+
+    function frameObject(object) {
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) return;
+
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+      const distance = maxDim * 2.2;
+
+      camera.position.set(center.x + distance * 0.6, center.y + distance * 0.45, center.z + distance * 0.75);
+      camera.near = Math.max(distance / 1000, 0.001);
+      camera.far = distance * 20;
+      camera.lookAt(center);
+      camera.updateProjectionMatrix();
+      controls.target.copy(center);
+
+      grid.position.y = box.min.y - 0.001;
+      grid.scale.setScalar(Math.max(maxDim, 1));
+    }
+
+    function clearSceneRoot() {
+      if (activeRoot) {
+        scene.remove(activeRoot);
+      }
+    }
+
+    function showCurrentView() {
+      clearSceneRoot();
+      activeRoot = showingConverted ? convertedRoot : originalRoot;
+      if (activeRoot) {
+        scene.add(activeRoot);
+        emptyState.style.display = 'none';
+        frameObject(activeRoot);
+      } else {
+        emptyState.style.display = 'grid';
+      }
+      viewLabel.textContent = showingConverted ? '转换预览（归一化材质）' : '原始预览';
+      viewOriginalBtn.classList.toggle('active', !showingConverted);
+      viewConvertedBtn.classList.toggle('active', showingConverted);
+    }
+
+    function updateButtons() {
+      const ready = Boolean(convertedRoot);
+      viewOriginalBtn.disabled = !ready;
+      viewConvertedBtn.disabled = !ready;
+      exportBtn.disabled = !ready;
+    }
+
+    function disposeObject(object) {
+      object.traverse(child => {
+        if (child.isMesh) {
+          child.geometry?.dispose();
+          const materials = Array.isArray(child.material) ? child.material : [child.material];
+          for (const material of materials) {
+            if (!material) continue;
+            for (const key of [...COLOR_MAP_SLOTS, ...LINEAR_MAP_SLOTS]) {
+              material[key]?.dispose?.();
+            }
+            material.dispose?.();
+          }
+        }
+      });
+    }
+
+    function reprocessCurrent() {
+      if (!originalRoot || processing) return;
+      if (convertedRoot) disposeObject(convertedRoot);
+
+      const built = buildConvertedScene(originalRoot, sourceAnimations);
+      convertedRoot = built.root;
+      lastReport = built.report;
+      renderStats(lastReport);
+      showingConverted = true;
+      showCurrentView();
+      updateButtons();
+    }
+
+    async function loadFile(file) {
+      if (processing) return;
+      processing = true;
+      fileInput.value = '';
+
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      sourceBaseName = file.name.replace(/\.[^.]+$/, '') || 'model';
+      sourceExt = ext;
+      fileName.textContent = `${file.name} — 加载中…`;
+
+      try {
+        const url = URL.createObjectURL(file);
+        let loaded;
+
+        if (ext === 'glb' || ext === 'gltf') {
+          loaded = await gltfLoader.loadAsync(url);
+        } else if (ext === 'fbx') {
+          const fbx = await fbxLoader.loadAsync(url);
+          loaded = { scene: fbx, animations: fbx.animations || [] };
+        } else {
+          throw new Error('不支持的格式，请上传 GLB / GLTF / FBX');
+        }
+
+        URL.revokeObjectURL(url);
+
+        if (originalRoot) disposeObject(originalRoot);
+        if (convertedRoot) disposeObject(convertedRoot);
+
+        originalRoot = loaded.scene;
+        sourceAnimations = loaded.animations || loaded.scene?.animations || [];
+
+        const built = buildConvertedScene(originalRoot, sourceAnimations);
+        convertedRoot = built.root;
+        lastReport = built.report;
+
+        showingConverted = true;
+        showCurrentView();
+        renderStats(lastReport);
+        updateButtons();
+
+        const target = getTargetFormat().toUpperCase();
+        fileName.textContent = `${file.name} → 可导出 ${target}`;
+        showToast(`已加载，可导出为 ${target}`);
+      } catch (error) {
+        console.error(error);
+        fileName.textContent = file.name;
+        showToast(error.message || '加载失败', true);
+      } finally {
+        processing = false;
+      }
+    }
+
+    function downloadBlob(blob, name) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    }
+
+    async function exportModel() {
+      if (!convertedRoot) return;
+
+      const target = getTargetFormat();
+      exportBtn.disabled = true;
+      showToast('正在导出…');
+
+      try {
+        if (target === 'glb') {
+          const exporter = new GLTFExporter();
+          const result = await exporter.parseAsync(convertedRoot, {
+            binary: true,
+            embedImages: true,
+            onlyVisible: true,
+            truncateDrawRange: true,
+          });
+          downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), `${sourceBaseName}-converted.glb`);
+          showToast('GLB 已导出');
+        } else {
+          const exportRoot = convertedRoot.clone(true);
+          cloneMaterials(exportRoot);
+          exportRoot.animations = includeAnimCheck.checked ? sourceAnimations.slice() : [];
+
+          const bytes = await new FBXExporter().parseAsync(exportRoot, {
+            preset: fbxPresetSelect.value,
+            embedTextures: embedTexturesCheck.checked,
+            includeAnimations: includeAnimCheck.checked,
+            onlyVisible: true,
+          });
+
+          downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }), `${sourceBaseName}-converted.fbx`);
+          showToast('FBX 已导出');
+        }
+      } catch (error) {
+        console.error(error);
+        showToast(error.message || '导出失败', true);
+      } finally {
+        exportBtn.disabled = false;
+      }
+    }
+
+    function resizeRenderer() {
+      const width = Math.max(viewport.clientWidth, 1);
+      const height = Math.max(viewport.clientHeight, 1);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      resizeRenderer();
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      if (file) loadFile(file);
+    });
+
+    viewport.addEventListener('dragover', event => {
+      event.preventDefault();
+    });
+
+    viewport.addEventListener('drop', event => {
+      event.preventDefault();
+      const file = event.dataTransfer?.files?.[0];
+      if (file) loadFile(file);
+    });
+
+    viewOriginalBtn.addEventListener('click', () => {
+      showingConverted = false;
+      showCurrentView();
+    });
+
+    viewConvertedBtn.addEventListener('click', () => {
+      showingConverted = true;
+      showCurrentView();
+    });
+
+    exportBtn.addEventListener('click', exportModel);
+
+    targetSelect.addEventListener('change', () => {
+      if (lastReport) {
+        lastReport.targetFormat = getTargetFormat();
+        renderStats(lastReport);
+      }
+    });
+
+    fbxScaleFixCheck.addEventListener('change', reprocessCurrent);
+
+    window.addEventListener('resize', resizeRenderer);
+    updateButtons();
+    resizeRenderer();
+    animate();
+  </script>
+</body>
+
+</html>
