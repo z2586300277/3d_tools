@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>文档预览</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body,
+      #app {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0f0f0f;
+      }
+
+      .viewer-frame {
+        width: 100%;
+        height: 100%;
+        border: none;
+        display: block;
+        background: #fff;
+      }
+
+      .pptx-stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(ellipse at center, #1c1c1e 0%, #0a0a0a 100%);
+      }
+
+      .pptx-viewer {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding-bottom: 56px;
+        overflow: hidden;
+      }
+
+      .pptx-viewer > div {
+        border-radius: 6px;
+        box-shadow:
+          0 0 0 1px rgba(255, 255, 255, 0.06),
+          0 24px 80px rgba(0, 0, 0, 0.65);
+      }
+
+      .pptx-controls {
+        position: absolute;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: rgba(20, 20, 22, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        backdrop-filter: blur(12px);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      }
+
+      .pptx-btn {
+        width: 32px;
+        height: 32px;
+        border: none;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.08);
+        color: #e5e5e5;
+        font-size: 20px;
+        line-height: 1;
+        cursor: pointer;
+        transition: background 0.15s, opacity 0.15s;
+      }
+
+      .pptx-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.16);
+      }
+
+      .pptx-btn:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+
+      .pptx-status {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        min-width: 72px;
+      }
+
+      .pptx-counter {
+        color: #a3a3a3;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        user-select: none;
+      }
+
+      .pptx-progress {
+        width: 72px;
+        height: 3px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+
+      .pptx-progress-fill {
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #2dd4bf, #38bdf8);
+        transition: width 0.2s ease;
+      }
+
+      .loading {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 100%;
+        color: #737373;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        font-size: 14px;
+        letter-spacing: 0.02em;
+      }
+
+      .message {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 100%;
+        padding: 24px;
+        color: #a3a3a3;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        font-size: 15px;
+        line-height: 1.6;
+        text-align: center;
+      }
+
+      .message code {
+        display: inline-block;
+        margin-top: 12px;
+        padding: 8px 12px;
+        border-radius: 6px;
+        background: #2a2a2a;
+        color: #e5e5e5;
+        font-size: 13px;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import { PptxViewer, RECOMMENDED_ZIP_LIMITS } from './lib/pptx-renderer.esm.js';
+
+      const app = document.getElementById('app');
+      let activeViewer = null;
+
+      function showMessage(text, example) {
+        app.innerHTML = `
+          <div class="message">
+            <div>
+              <p>${text}</p>
+              ${example ? `<code>${example}</code>` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      function getFileUrl() {
+        const params = new URLSearchParams(window.location.search);
+        const raw = params.get('url') || params.get('file') || params.get('src');
+        if (!raw) return null;
+        try {
+          return decodeURIComponent(raw.trim());
+        } catch {
+          return raw.trim();
+        }
+      }
+
+      function getExtension(url) {
+        try {
+          const pathname = new URL(url).pathname;
+          const dot = pathname.lastIndexOf('.');
+          if (dot === -1) return '';
+          return pathname.slice(dot + 1).toLowerCase();
+        } catch {
+          const match = url.match(/\.([a-z0-9]+)(?:[?#]|$)/i);
+          return match ? match[1].toLowerCase() : '';
+        }
+      }
+
+      function showPdf(fileUrl) {
+        const iframe = document.createElement('iframe');
+        iframe.className = 'viewer-frame';
+        iframe.src = fileUrl;
+        iframe.title = 'PDF 预览';
+        app.innerHTML = '';
+        app.appendChild(iframe);
+      }
+
+      function showLegacyPpt(fileUrl) {
+        const iframe = document.createElement('iframe');
+        iframe.className = 'viewer-frame';
+        iframe.src = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(fileUrl)}`;
+        iframe.title = 'PPT 预览';
+        app.innerHTML = '';
+        app.appendChild(iframe);
+      }
+
+      function createControls(viewer) {
+        const bar = document.createElement('div');
+        bar.className = 'pptx-controls';
+        bar.innerHTML = `
+          <button type="button" class="pptx-btn" data-action="prev" aria-label="上一页">‹</button>
+          <div class="pptx-status">
+            <span class="pptx-counter">1 / ${viewer.slideCount}</span>
+            <div class="pptx-progress"><div class="pptx-progress-fill"></div></div>
+          </div>
+          <button type="button" class="pptx-btn" data-action="next" aria-label="下一页">›</button>
+        `;
+
+        const counter = bar.querySelector('.pptx-counter');
+        const fill = bar.querySelector('.pptx-progress-fill');
+        const prevBtn = bar.querySelector('[data-action="prev"]');
+        const nextBtn = bar.querySelector('[data-action="next"]');
+
+        const updateUI = () => {
+          const current = viewer.currentSlideIndex + 1;
+          const total = viewer.slideCount;
+          counter.textContent = `${current} / ${total}`;
+          fill.style.width = total > 1 ? `${((current - 1) / (total - 1)) * 100}%` : '100%';
+          prevBtn.disabled = viewer.currentSlideIndex <= 0;
+          nextBtn.disabled = viewer.currentSlideIndex >= viewer.slideCount - 1;
+        };
+
+        const navigate = async (delta) => {
+          const next = viewer.currentSlideIndex + delta;
+          if (next < 0 || next >= viewer.slideCount) return;
+          await viewer.renderSlide(next);
+          updateUI();
+        };
+
+        prevBtn.addEventListener('click', () => navigate(-1));
+        nextBtn.addEventListener('click', () => navigate(1));
+
+        return { bar, navigate, updateUI };
+      }
+
+      function bindSlideNavigation(viewer, root, controls) {
+        const { navigate, updateUI } = controls;
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+            e.preventDefault();
+            navigate(1);
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+            e.preventDefault();
+            navigate(-1);
+          }
+        });
+
+        root.addEventListener(
+          'wheel',
+          (e) => {
+            if (Math.abs(e.deltaY) < 30) return;
+            e.preventDefault();
+            navigate(e.deltaY > 0 ? 1 : -1);
+          },
+          { passive: false },
+        );
+
+        updateUI();
+      }
+
+      async function renderPptx(fileUrl) {
+        if (activeViewer) {
+          activeViewer.destroy();
+          activeViewer = null;
+        }
+
+        app.innerHTML = '<div class="loading">加载中…</div>';
+
+        let buffer;
+        try {
+          const resp = await fetch(fileUrl);
+          if (!resp.ok) throw new Error(`文件加载失败 (${resp.status})`);
+          buffer = await resp.arrayBuffer();
+        } catch (err) {
+          throw new Error(err.message || '无法获取 PPTX 文件，请确认地址可访问且允许跨域');
+        }
+
+        const stage = document.createElement('div');
+        stage.className = 'pptx-stage';
+
+        const container = document.createElement('div');
+        container.className = 'pptx-viewer';
+
+        stage.appendChild(container);
+        app.innerHTML = '';
+        app.appendChild(stage);
+
+        const viewer = await PptxViewer.open(buffer, container, {
+          zipLimits: RECOMMENDED_ZIP_LIMITS,
+          fitMode: 'contain',
+          renderMode: 'slide',
+        });
+
+        const controls = createControls(viewer);
+        stage.appendChild(controls.bar);
+
+        activeViewer = viewer;
+        bindSlideNavigation(viewer, stage, controls);
+      }
+
+      async function init() {
+        const fileUrl = getFileUrl();
+
+        if (!fileUrl) {
+          const example = `${window.location.origin}${window.location.pathname}?url=https://example.com/file.pdf`;
+          showMessage('请通过 url 参数传入需要查看的文件地址', example);
+          return;
+        }
+
+        try {
+          new URL(fileUrl);
+        } catch {
+          showMessage('url 参数不是有效的网络地址', fileUrl);
+          return;
+        }
+
+        const ext = getExtension(fileUrl);
+
+        if (ext === 'pdf') {
+          showPdf(fileUrl);
+          return;
+        }
+
+        if (ext === 'pptx') {
+          try {
+            await renderPptx(fileUrl);
+          } catch (err) {
+            showMessage(err.message || 'PPTX 加载失败', fileUrl);
+          }
+          return;
+        }
+
+        if (ext === 'ppt') {
+          showLegacyPpt(fileUrl);
+          return;
+        }
+
+        showPdf(fileUrl);
+      }
+
+      init();
+    </script>
+  </body>
+</html>
